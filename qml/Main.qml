@@ -12,10 +12,12 @@ ApplicationWindow {
     readonly property color cBorder: "#77c6c6c6"  // border=c6c6c677
     readonly property color cFocus: "#aac6c6c6"
     readonly property color cText: "#dde5e5e5"    // text=e5e5e5dd / input
-    readonly property color cBright: "#fff7f7f7"  // match=f7f7f7ff
     readonly property color cDim: "#ff767676"     // placeholder/counter
     readonly property color cHover: "#40c6c6c6"
     readonly property color cSelect: "#87c6c6c6"  // selection=c6c6c687
+    // Inverted text for the selected row: dark ink on the light selection bar
+    readonly property color cSelectText: "#f2030303"
+    readonly property color cSelectDim: "#b4505050"
 
     readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
 
@@ -207,7 +209,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             text: del.display
-                            color: del.ListView.isCurrentItem ? root.cBright : root.cText
+                            color: del.ListView.isCurrentItem ? root.cSelectText : root.cText
                             font.family: "JetBrains Mono NF, monospace"
                             font.pixelSize: 13
                             elide: Text.ElideMiddle
@@ -216,7 +218,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             text: del.fileName
-                            color: root.cDim
+                            color: del.ListView.isCurrentItem ? root.cSelectDim : root.cDim
                             font.family: "JetBrains Mono NF, monospace"
                             font.pixelSize: 11
                             elide: Text.ElideMiddle
@@ -262,7 +264,12 @@ ApplicationWindow {
                         "text/uri-list": del.fileUrl.toString(),
                         "text/plain": del.fullPath
                     }
-                    Drag.onDragStarted: dbg("started: " + del.fullPath)
+                    Drag.onDragStarted: {
+                        // Automatic mode hides the source item (its render
+                        // becomes the drag ghost) — keep the row in the list.
+                        del.visible = true
+                        dbg("started: " + del.fullPath)
+                    }
                     Drag.onDragFinished: {
                         dbg("finished")
                         del.x = 0
