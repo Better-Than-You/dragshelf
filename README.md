@@ -29,39 +29,40 @@ sudo pacman -S --needed qt6-base qt6-declarative cmake fd
 ```
 
 Optional: `wl-clipboard` is *not* required (clipboard uses Qt natively);
-the `caelestia` CLI is used for toasts when available.
+the `caelestia` CLI is used for toasts when available. No `.desktop` file is
+needed — the binary embeds its QML module and works from any location.
 
 ## Build & install
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-sudo cmake --install build   # installs to /usr/local/bin
+sudo cmake --install build   # /usr/local/bin, or copy to ~/.local/bin
 ```
 
-Or just run in place: `./build/caelestia-file-search`
+## caelestia shell integration
 
-## Hyprland integration
+The shell registers a `file_search` global shortcut + IPC verb (in
+`modules/Shortcuts.qml`):
 
-The window's Wayland app_id is `caelestia-file-search`. Since Hyprland 0.55,
-rules live in the Lua config (`hyprland.lua`, or a user-override file such as
-`~/.config/caelestia/hypr-user.lua` in caelestia dots):
+```qml
+CustomShortcut {
+    name: "file_search"
+    description: "Open the file search palette"
+    onPressed: root.openFileSearch()
+}
 
-```lua
-hl.window_rule({
-    match       = { class = "^caelestia-file-search$" },
-    float       = true,
-    pin         = true,   -- pinning requires float
-    center      = true,
-    size        = { 780, 560 },
-    border_size = 0,
-    no_shadow   = true,
-})
+IpcHandler {
+    function open(): void { root.openFileSearch() }
+    target: "file_search"
+}
 ```
 
-And a launch keybind:
+so it can be triggered by `caelestia:file_search` from Hyprland's Lua config:
 
 ```lua
+hl.bind("ALT + Space", hl.dsp.global("caelestia:file_search"))
+-- or directly:
 hl.bind("ALT + F", hl.dsp.exec_cmd("caelestia-file-search"))
 ```
 
@@ -84,8 +85,16 @@ Escape or after opening a file — deliberately *not* on focus loss, which
 ## Notes
 
 - First run (or missing cache) triggers an `fd --type f --type d` scan over
-  `$HOME`, honoring `excluded_dirs.txt` (blank lines and `#` comments skipped;
-  entries are raw `fd --exclude` globs). The result is written atomically back
-  to the fuzzel cache path, staying interoperable with the bash scripts.
+  `$HOME`, honoring exclude rules read from (in priority order):
+  1. `$XDG_CONFIG_HOME/caelestia/file_search/excluded_dirs.txt`
+  2. `~/.config/caelestia/file_search/excluded_dirs.txt`
+  3. legacy `~/.local/bin/file_search/excluded_dirs.txt`
+
+  Blank lines and `#` comments are skipped; entries are raw `fd --exclude`
+  globs. The result is written atomically back to the fuzzel cache path,
+  staying interoperable with the bash scripts.
 - Legacy tab-separated caches (`display\tfull`) are read fine; only the full
   path column is used.
+- The window's Wayland app_id is `caelestia-file-search`; a floating/pinned
+  Hyprland window rule for that class is recommended (see
+  `~/.config/caelestia/hypr-user.lua`).

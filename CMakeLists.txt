@@ -20,7 +20,6 @@ qt_add_qml_module(caelestia-file-search
     SOURCES
         src/fileindexmodel.h
         src/fileindexmodel.cpp
-    NO_RESOURCE_TARGET_PATH
 )
 
 target_include_directories(caelestia-file-search PRIVATE src)
@@ -33,4 +32,3 @@ target_link_libraries(caelestia-file-search PRIVATE
 )
 
 install(TARGETS caelestia-file-search RUNTIME DESTINATION bin)
-install(FILES assets/caelestia-file-search.desktop DESTINATION share/applications)

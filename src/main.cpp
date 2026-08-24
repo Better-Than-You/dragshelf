@@ -29,12 +29,21 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(u"caelestia-file-search"_s);
     QGuiApplication::setApplicationVersion(QT_VERSION_STR);
-    QGuiApplication::setDesktopFileName(u"caelestia-file-search"_s);
     QGuiApplication::setOrganizationName(u"caelestia"_s);
+    // No setDesktopFileName(): the Wayland app_id falls back to the
+    // application name (still "caelestia-file-search", so Hyprland window
+    // rules match), and Qt skips its xdg-desktop-portal app registration,
+    // which previously logged "Failed to register with host portal" noise
+    // and required shipping a .desktop file.
 
     QQuickStyle::setStyle(u"Basic"_s);
 
     QQmlApplicationEngine engine;
+    // The QML module is embedded in this binary (qrc:/Caelestia/FileSearch),
+    // but without this path the engine only finds it via a filesystem qmldir
+    // baked next to the build tree — installed copies would die with
+    // 'Module contains no type named Main'. Scan the resource root too.
+    engine.addImportPath(u"qrc:/"_s);
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

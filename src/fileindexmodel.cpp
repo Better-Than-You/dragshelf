@@ -26,8 +26,18 @@ QString cacheFilePath()
     return QDir::homePath() + u"/.cache/fuzzel_file_idx"_s;
 }
 
+// Exclude rules live in the caelestia config tree (easy to edit alongside
+// the rest of the desktop config); falls back to the legacy path used by
+// the bash prototype. TODO: fold into shell.json later.
 QString excludeFilePath()
 {
+    const QString relative = u"/caelestia/file_search/excluded_dirs.txt"_s;
+    const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (!xdg.isEmpty() && QFileInfo::exists(xdg + relative))
+        return xdg + relative;
+    const QString defaultConfig = QDir::homePath() + u"/.config"_s + relative;
+    if (QFileInfo::exists(defaultConfig))
+        return defaultConfig;
     return QDir::homePath() + u"/.local/bin/file_search/excluded_dirs.txt"_s;
 }
 
