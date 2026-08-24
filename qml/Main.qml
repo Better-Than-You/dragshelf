@@ -19,6 +19,12 @@ ApplicationWindow {
     property bool externalDrag: false
     property bool pressGuard: false
     property bool everActive: false
+    readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
+
+    function dbg(message) {
+        if (verbose)
+            console.log("[dnd]", message)
+    }
     readonly property string footerDefault:
         "enter open · ctrl+alt+c copy path · ctrl+r rebuild · esc quit · drag rows into apps"
 
@@ -56,6 +62,7 @@ ApplicationWindow {
     // drag out of the list is in flight (the compositor steals focus then),
     // or the user is mid-press and about to start one.
     onActiveChanged: {
+        dbg("active=" + active + " externalDrag=" + externalDrag + " pressGuard=" + pressGuard)
         if (active)
             everActive = true
         else if (everActive && !externalDrag && !pressGuard)
@@ -268,10 +275,12 @@ ApplicationWindow {
                         "text/plain": del.fullPath
                     }
                     Drag.onDragStarted: {
+                        dbg("started: " + del.fullPath)
                         root.externalDrag = true
                         root.pressGuard = false
                     }
                     Drag.onDragFinished: {
+                        dbg("finished")
                         root.externalDrag = false
                         del.x = 0
                         del.y = 0
