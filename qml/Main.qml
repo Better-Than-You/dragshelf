@@ -270,10 +270,18 @@ ApplicationWindow {
                         del.visible = true
                         dbg("started: " + del.fullPath)
                     }
-                    Drag.onDragFinished: {
-                        dbg("finished")
+                    Drag.onDragFinished: function(dropAction) {
+                        // Restore unconditionally on every exit path: Qt's
+                        // hide/restore cycle around the drag can leave the
+                        // delegate hidden depending on event ordering.
+                        del.visible = true
                         del.x = 0
                         del.y = 0
+                        dbg("finished action=" + dropAction)
+                        // A successful drop means the file reached its
+                        // destination — dismiss the palette.
+                        if (dropAction !== Qt.IgnoreAction)
+                            Qt.quit()
                     }
                 }
 
