@@ -42,18 +42,26 @@ Or just run in place: `./build/caelestia-file-search`
 
 ## Hyprland integration
 
-The window's Wayland app_id is `caelestia-file-search`. Add rules so it floats
-centered above everything:
+The window's Wayland app_id is `caelestia-file-search`. Since Hyprland 0.55,
+rules live in the Lua config (`hyprland.lua`, or a user-override file such as
+`~/.config/caelestia/hypr-user.lua` in caelestia dots):
 
-```ini
-# hyprland.conf
-windowrule = float, class:^(caelestia-file-search)$
-windowrule = size 780 560, class:^(caelestia-file-search)$
-windowrule = center, class:^(caelestia-file-search)$
-windowrule = pin, class:^(caelestia-file-search)$
-windowrule = noborder, class:^(caelestia-file-search)$
+```lua
+hl.window_rule({
+    match       = { class = "^caelestia-file-search$" },
+    float       = true,
+    pin         = true,   -- pinning requires float
+    center      = true,
+    size        = { 780, 560 },
+    border_size = 0,
+    no_shadow   = true,
+})
+```
 
-bind = ALT, F, exec, caelestia-file-search
+And a launch keybind:
+
+```lua
+hl.bind("ALT + F", hl.dsp.exec_cmd("caelestia-file-search"))
 ```
 
 Each invocation spawns a fresh instance (same model as fuzzel); it quits on
