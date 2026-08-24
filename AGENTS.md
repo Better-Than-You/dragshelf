@@ -1,6 +1,21 @@
 # AGENTS.md
 
-Standalone bash scripts for a fuzzel-based file search/launcher on a Wayland desktop (caelestia shell). No build system, no tests, no CI — verify changes with `bash -n <script>` and by running them manually.
+Two implementations of the same tool: a Qt6/QML launcher (`src/`, `qml/`, the primary one, with native Wayland drag-and-drop) and the original fuzzel bash scripts it replaces (`file_search/`). Both share `$HOME/.cache/fuzzel_file_idx` and exclude rules at `$HOME/.local/bin/file_search/excluded_dirs.txt`.
+
+## Qt app: build & verify
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
+```
+
+- No tests or CI. Verify with `QT_QPA_PLATFORM=offscreen ./build/caelestia-file-search` (catches QML load errors headlessly); real interaction needs a graphical Wayland session.
+- `FileIndexModel` (src/fileindexmodel.cpp) is the whole backend: worker threads stream entries into GUI-thread staging in batches; after loading, staging is moved into an immutable snapshot that filter workers read lock-free. A generation counter (`m_generation`) invalidates stale workers — any new data source or query must bump it.
+- Cache format: legacy lines are `display\tfull`; the Qt loader splits at the first tab and uses only the full path. New caches written by the Qt rebuild are raw paths.
+- QML type registration needs `target_include_directories(... PRIVATE src)` because the generated registrar includes `<fileindexmodel.h>`.
+
+## Bash scripts
+
+Standalone bash scripts for a fuzzel-based file search/launcher on a Wayland desktop (caelestia shell). Verify changes with `bash -n <script>` and by running them manually.
 
 ## Critical: hardcoded install path
 

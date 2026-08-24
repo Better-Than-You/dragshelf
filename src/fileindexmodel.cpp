@@ -9,7 +9,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
-#include <QtConcurrent/QtConcurrentRun>
+#include <QThreadPool>
 
 #include <algorithm>
 
@@ -251,7 +251,7 @@ void FileIndexModel::loadFromCache()
 {
     const quint64 gen = ++m_generation;
 
-    QtConcurrent::run([this, gen] {
+    QThreadPool::globalInstance()->start([this, gen] {
         QFile file(cacheFilePath());
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             // Cache vanished between the exists() check and open: rebuild.
@@ -476,7 +476,7 @@ void FileIndexModel::applyFilter()
     const auto snapshot = m_entries; // workers keep it alive even across rebuilds
     const int total = int(snapshot->size());
 
-    QtConcurrent::run([this, gen, snapshot, filter = m_filter, total]() mutable {
+    QThreadPool::globalInstance()->start([this, gen, snapshot, filter = m_filter, total]() mutable {
         if (filter.isEmpty()) {
             // Unfiltered view streamed as identity batches.
             for (int base = 0; base < total; base += BatchSize) {
