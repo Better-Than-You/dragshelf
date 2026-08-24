@@ -6,15 +6,16 @@ import Caelestia.FileSearch
 ApplicationWindow {
     id: root
 
-    // Tokyo-Night-ish palette
-    readonly property color cBg: "#16161e"
-    readonly property color cPanel: "#1a1b26"
-    readonly property color cBorder: "#292e42"
-    readonly property color cText: "#c0caf5"
-    readonly property color cDim: "#565f89"
-    readonly property color cAccent: "#7aa2f7"
-    readonly property color cHover: "#24283b"
-    readonly property color cSelect: "#283457"
+    // Fuzzel-matching palette (values from the user's fuzzel.ini [colors])
+    readonly property color cBg: "#dd030303"      // background=030303dd
+    readonly property color cPanel: "#1ac6c6c6"   // input surface tint
+    readonly property color cBorder: "#77c6c6c6"  // border=c6c6c677
+    readonly property color cFocus: "#aac6c6c6"
+    readonly property color cText: "#dde5e5e5"    // text=e5e5e5dd / input
+    readonly property color cBright: "#fff7f7f7"  // match=f7f7f7ff
+    readonly property color cDim: "#ff767676"     // placeholder/counter
+    readonly property color cHover: "#40c6c6c6"
+    readonly property color cSelect: "#87c6c6c6"  // selection=c6c6c687
 
     readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
 
@@ -86,10 +87,10 @@ ApplicationWindow {
     Rectangle {
         id: panel
         anchors.fill: parent
-        radius: 12
+        radius: 10
         color: root.cBg
         border.color: root.cBorder
-        border.width: 1
+        border.width: 2
 
         ColumnLayout {
             anchors.fill: parent
@@ -100,8 +101,8 @@ ApplicationWindow {
                 id: field
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                font.family: "monospace"
-                font.pixelSize: 15
+                font.family: "JetBrains Mono NF, monospace"
+                font.pixelSize: 16
                 color: root.cText
                 placeholderText: "Search files…"
                 placeholderTextColor: root.cDim
@@ -112,7 +113,7 @@ ApplicationWindow {
                 background: Rectangle {
                     radius: 8
                     color: root.cPanel
-                    border.color: field.activeFocus ? root.cAccent : root.cBorder
+                    border.color: field.activeFocus ? root.cFocus : root.cBorder
                     border.width: 1
                 }
                 onTextChanged: searchDelay.restart()
@@ -187,6 +188,7 @@ ApplicationWindow {
                     required property int index
                     required property string display
                     required property string fullPath
+                    required property string fileName
                     required property url fileUrl
 
                     width: ListView.view ? ListView.view.width : 0
@@ -205,17 +207,17 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             text: del.display
-                            color: del.ListView.isCurrentItem ? root.cAccent : root.cText
-                            font.family: "monospace"
+                            color: del.ListView.isCurrentItem ? root.cBright : root.cText
+                            font.family: "JetBrains Mono NF, monospace"
                             font.pixelSize: 13
                             elide: Text.ElideMiddle
                         }
                         Label {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
-                            text: del.fullPath
+                            text: del.fileName
                             color: root.cDim
-                            font.family: "monospace"
+                            font.family: "JetBrains Mono NF, monospace"
                             font.pixelSize: 11
                             elide: Text.ElideMiddle
                         }

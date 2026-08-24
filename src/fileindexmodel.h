@@ -44,6 +44,7 @@ public:
         DisplayRole = Qt::UserRole + 1, // truncated display path ("~/a/.../b.txt")
         FullPathRole,                   // absolute path
         FileUrlRole,                    // file:/// URL for drag-and-drop
+        FileNameRole,                   // last path component
     };
     Q_ENUM(Roles)
 

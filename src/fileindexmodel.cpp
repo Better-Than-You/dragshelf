@@ -191,6 +191,7 @@ QVariant FileIndexModel::data(const QModelIndex &index, int role) const
     case DisplayRole:  return entry->display;
     case FullPathRole: return entry->path;
     case FileUrlRole:  return QUrl::fromLocalFile(entry->path);
+    case FileNameRole: return entry->path.mid(entry->path.lastIndexOf(u'/') + 1);
     }
     return {};
 }
@@ -201,6 +202,7 @@ QHash<int, QByteArray> FileIndexModel::roleNames() const
         {DisplayRole, "display"},
         {FullPathRole, "fullPath"},
         {FileUrlRole, "fileUrl"},
+        {FileNameRole, "fileName"},
     };
 }
 

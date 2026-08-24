@@ -19,6 +19,7 @@ The legacy bash scripts are kept under `file_search/` and share the same cache
   fallback so terminals receive a plain absolute path).
 - Display formatting identical to the bash/awk prototype: `~` prefix,
   40-char name truncation preserving extensions, 65-char path collapse.
+  Rows show the truncated path with the bare filename beneath it.
 - Enter opens with `xdg-open`; `Ctrl+Alt+C` copies the absolute path.
 
 ## Dependencies (Arch Linux)
