@@ -20,6 +20,8 @@ qt_add_qml_module(caelestia-file-search
     SOURCES
         src/fileindexmodel.h
         src/fileindexmodel.cpp
+        src/theme.h
+        src/theme.cpp
 )
 
 target_include_directories(caelestia-file-search PRIVATE src)

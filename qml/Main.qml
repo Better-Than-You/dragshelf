@@ -6,7 +6,7 @@ import Caelestia.FileSearch
 ApplicationWindow {
     id: root
 
-    // Fuzzel-matching palette (values from the user's fuzzel.ini [colors])
+    // Fuzzel-matching palette (values from the user's fuzzel.ini [colors]).
     readonly property color cBg: "#dd030303"      // background=030303dd
     readonly property color cPanel: "#1ac6c6c6"   // input surface tint
     readonly property color cBorder: "#77c6c6c6"  // border=c6c6c677
@@ -18,6 +18,21 @@ ApplicationWindow {
     // Inverted text for the selected row: dark ink on the light selection bar
     readonly property color cSelectText: "#f2030303"
     readonly property color cSelectDim: "#b4505050"
+
+    // Dynamic caelestia variant — resolves M3 roles from the shell's
+    // wallpaper-generated scheme (~/.local/state/caelestia/scheme.json) via
+    // Theme.color(role, fallback), with these same hexes as fallbacks. Swap
+    // the block above for this to re-enable:
+    // readonly property color cBg: Theme.color("surfaceContainerLow", "#dd030303")
+    // readonly property color cPanel: Theme.color("surfaceContainerHigh", "#1ac6c6c6")
+    // readonly property color cFocus: Theme.color("primary", "#aac6c6c6")
+    // readonly property color cBorder: Theme.color("outlineVariant", "#77c6c6c6")
+    // readonly property color cText: Theme.color("onSurface", "#dde5e5e5")
+    // readonly property color cDim: Theme.color("onSurfaceVariant", "#ff767676")
+    // readonly property color cHover: Qt.alpha(Theme.color("onSurface", "#dde5e5e5"), 0.08)
+    // readonly property color cSelect: Theme.color("secondaryContainer", "#87c6c6c6")
+    // readonly property color cSelectText: Theme.color("onSecondaryContainer", "#f2030303")
+    // readonly property color cSelectDim: Qt.alpha(Theme.color("onSecondaryContainer", "#f2030303"), 0.7)
 
     readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
     property bool dragActive: false
@@ -66,6 +81,10 @@ ApplicationWindow {
     // a real drag (see delegate), or on Escape.
 
     Component.onCompleted: {
+        dbg(Theme.shellAvailable
+            ? "theme: shell scheme '" + Theme.sansFamily + "'/" + Theme.monoFamily
+                + (Theme.transparencyEnabled ? " (transparency " + Theme.transparencyBase + ")" : "")
+            : "theme: shell scheme not found, using built-in fallbacks")
         index.start()
         field.forceActiveFocus()
     }
@@ -94,8 +113,6 @@ ApplicationWindow {
         anchors.fill: parent
         radius: 10
         color: root.cBg
-        border.color: root.cBorder
-        border.width: 2
 
         ColumnLayout {
             anchors.fill: parent

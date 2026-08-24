@@ -1,3 +1,5 @@
+#include "theme.h"
+
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -39,6 +41,9 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(u"Basic"_s);
 
     QQmlApplicationEngine engine;
+    // Instantiate before loading QML: the Theme singleton parses the shell's
+    // scheme/config synchronously so Main.qml sees final values on first bind.
+    Theme::instance();
     // The QML module is embedded in this binary (qrc:/Caelestia/FileSearch),
     // but without this path the engine only finds it via a filesystem qmldir
     // baked next to the build tree — installed copies would die with
