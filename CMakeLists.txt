@@ -21,6 +21,8 @@ qt_add_qml_module(caelestia-file-search
     NO_RESOURCE_TARGET_PATH
 )
 
+target_include_directories(caelestia-file-search PRIVATE src)
+
 target_link_libraries(caelestia-file-search PRIVATE
     Qt6::Concurrent
     Qt6::Gui
