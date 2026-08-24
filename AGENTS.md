@@ -12,6 +12,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 - `FileIndexModel` (src/fileindexmodel.cpp) is the whole backend: worker threads stream entries into GUI-thread staging in batches; after loading, staging is moved into an immutable snapshot that filter workers read lock-free. A generation counter (`m_generation`) invalidates stale workers — any new data source or query must bump it.
 - Cache format: legacy lines are `display\tfull`; the Qt loader splits at the first tab and uses only the full path. New caches written by the Qt rebuild are raw paths.
 - QML type registration needs `target_include_directories(... PRIVATE src)` because the generated registrar includes `<fileindexmodel.h>`.
+- Drag-and-drop: `Drag.dragType: Drag.Automatic` only starts the native Wayland DnD session if the item that `MouseArea.drag.target` points at carries the `Drag.*` attached properties itself — attaching them to a parent while dragging an invisible proxy child silently yields no drag at all (no drop, no `Drag.onDragStarted`).
 
 ## Bash scripts
 
