@@ -13,6 +13,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 - Cache format: legacy lines are `display\tfull`; the Qt loader splits at the first tab and uses only the full path. New caches written by the Qt rebuild are raw paths.
 - QML type registration needs `target_include_directories(... PRIVATE src)` because the generated registrar includes `<fileindexmodel.h>`.
 - Drag-and-drop: `Drag.dragType: Drag.Automatic` only starts the native Wayland DnD session if the item that `MouseArea.drag.target` points at carries the `Drag.*` attached properties itself — attaching them to a parent while dragging an invisible proxy child silently yields no drag at all (no drop, no `Drag.onDragStarted`).
+- No quit-on-focus-loss: the target desktop uses Hyprland `input.follow_mouse = 1`, so the palette loses active focus whenever the cursor hovers off it — auto-close on deactivation made the window unkillable-to-keep-open. Escape is the only dismiss. Run with `--verbose` to log DnD start/finish and QML diagnostics to stderr.
 
 ## Bash scripts
 

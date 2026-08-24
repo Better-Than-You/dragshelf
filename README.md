@@ -65,7 +65,8 @@ hl.bind("ALT + F", hl.dsp.exec_cmd("caelestia-file-search"))
 ```
 
 Each invocation spawns a fresh instance (same model as fuzzel); it quits on
-Escape or focus loss.
+Escape or after opening a file — deliberately *not* on focus loss, which
+`input.follow_mouse = 1` setups would trigger on every stray hover.
 
 ## Keybindings (in-app)
 

@@ -16,9 +16,6 @@ ApplicationWindow {
     readonly property color cHover: "#24283b"
     readonly property color cSelect: "#283457"
 
-    property bool externalDrag: false
-    property bool pressGuard: false
-    property bool everActive: false
     readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
 
     function dbg(message) {
@@ -58,16 +55,9 @@ ApplicationWindow {
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
     title: "File Search"
 
-    // Launcher behavior: quit when the window loses focus, unless a native
-    // drag out of the list is in flight (the compositor steals focus then),
-    // or the user is mid-press and about to start one.
-    onActiveChanged: {
-        dbg("active=" + active + " externalDrag=" + externalDrag + " pressGuard=" + pressGuard)
-        if (active)
-            everActive = true
-        else if (everActive && !externalDrag && !pressGuard)
-            Qt.quit()
-    }
+    // No quit-on-focus-loss: with input.follow_mouse=1 the compositor steals
+    // focus the moment the cursor hovers off the palette, which would close
+    // it mid-interaction. Escape (and opening a file) is the way out.
 
     Component.onCompleted: {
         index.start()
@@ -82,7 +72,6 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "Escape"
-        enabled: !root.externalDrag
         onActivated: Qt.quit()
     }
     Shortcut {
@@ -244,18 +233,15 @@ ApplicationWindow {
                         // dragged carries the Drag attached properties.
                         drag.target: del
 
-                        onPressed: root.pressGuard = true
                         onClicked: list.currentIndex = del.index
                         onDoubleClicked: root.activateIndex(del.index)
                         onReleased: {
                             del.x = 0
                             del.y = 0
-                            root.pressGuard = false
                         }
                         onCanceled: {
                             del.x = 0
                             del.y = 0
-                            root.pressGuard = false
                         }
                     }
 
@@ -274,14 +260,9 @@ ApplicationWindow {
                         "text/uri-list": del.fileUrl.toString(),
                         "text/plain": del.fullPath
                     }
-                    Drag.onDragStarted: {
-                        dbg("started: " + del.fullPath)
-                        root.externalDrag = true
-                        root.pressGuard = false
-                    }
+                    Drag.onDragStarted: dbg("started: " + del.fullPath)
                     Drag.onDragFinished: {
                         dbg("finished")
-                        root.externalDrag = false
                         del.x = 0
                         del.y = 0
                     }
