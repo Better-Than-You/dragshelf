@@ -17,6 +17,7 @@ ApplicationWindow {
     readonly property color cSelect: "#283457"
 
     property bool externalDrag: false
+    property bool pressGuard: false
     property bool everActive: false
     readonly property string footerDefault:
         "enter open · ctrl+alt+c copy path · ctrl+r rebuild · esc quit · drag rows into apps"
@@ -52,11 +53,12 @@ ApplicationWindow {
     title: "File Search"
 
     // Launcher behavior: quit when the window loses focus, unless a native
-    // drag out of the list is in flight (the compositor steals focus then).
+    // drag out of the list is in flight (the compositor steals focus then),
+    // or the user is mid-press and about to start one.
     onActiveChanged: {
         if (active)
             everActive = true
-        else if (everActive && !externalDrag)
+        else if (everActive && !externalDrag && !pressGuard)
             Qt.quit()
     }
 
@@ -223,30 +225,30 @@ ApplicationWindow {
                         }
                     }
 
-                    // Invisible carrier that the MouseArea drags; keeps the row
-                    // visually stationary until the native drag takes over.
-                    Item {
-                        id: dragProxy
-                        width: 0
-                        height: 0
-                    }
-
                     MouseArea {
                         id: ma
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton
                         cursorShape: Qt.ArrowCursor
-                        drag.target: dragProxy
+
+                        // Drag the delegate itself: Drag.Automatic only starts
+                        // the native Wayland DnD session when the item being
+                        // dragged carries the Drag attached properties.
+                        drag.target: del
+
+                        onPressed: root.pressGuard = true
                         onClicked: list.currentIndex = del.index
                         onDoubleClicked: root.activateIndex(del.index)
                         onReleased: {
-                            dragProxy.x = 0
-                            dragProxy.y = 0
+                            del.x = 0
+                            del.y = 0
+                            root.pressGuard = false
                         }
                         onCanceled: {
-                            dragProxy.x = 0
-                            dragProxy.y = 0
+                            del.x = 0
+                            del.y = 0
+                            root.pressGuard = false
                         }
                     }
 
@@ -263,11 +265,17 @@ ApplicationWindow {
                         Math.min(Math.max(ma.mouseY, 0), del.height))
                     Drag.mimeData: {
                         "text/uri-list": del.fileUrl.toString(),
-                        "text/plain": del.fullPath,
-                        "text/plain;charset=utf-8": del.fullPath
+                        "text/plain": del.fullPath
                     }
-                    Drag.onDragStarted: root.externalDrag = true
-                    Drag.onDragFinished: root.externalDrag = false
+                    Drag.onDragStarted: {
+                        root.externalDrag = true
+                        root.pressGuard = false
+                    }
+                    Drag.onDragFinished: {
+                        root.externalDrag = false
+                        del.x = 0
+                        del.y = 0
+                    }
                 }
 
                 Label {
