@@ -219,16 +219,16 @@ ApplicationWindow {
                             Label {
                                 Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignVCenter
-                                text: del.display
+                                text: del.fileName
                                 color: del.ListView.isCurrentItem ? root.cSelectText : root.cText
                                 font.family: "JetBrains Mono NF, monospace"
                                 font.pixelSize: 13
-                                elide: Text.ElideMiddle
+                                elide: Text.ElideRight
                             }
                             Label {
                                 Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignVCenter
-                                text: del.fileName
+                                text: del.display
                                 color: del.ListView.isCurrentItem ? root.cSelectDim : root.cDim
                                 font.family: "JetBrains Mono NF, monospace"
                                 font.pixelSize: 11

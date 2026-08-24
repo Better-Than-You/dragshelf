@@ -201,7 +201,14 @@ QVariant FileIndexModel::data(const QModelIndex &index, int role) const
     case DisplayRole:  return entry->display;
     case FullPathRole: return entry->path;
     case FileUrlRole:  return QUrl::fromLocalFile(entry->path);
-    case FileNameRole: return entry->path.mid(entry->path.lastIndexOf(u'/') + 1);
+    case FileNameRole: {
+        // Directories carry a trailing slash — strip it so they get a
+        // proper name too ("~/a/Games/" -> "Games").
+        QString p = entry->path;
+        while (p.size() > 1 && p.endsWith(u'/'))
+            p.chop(1);
+        return p.mid(p.lastIndexOf(u'/') + 1);
+    }
     }
     return {};
 }
