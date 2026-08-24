@@ -20,6 +20,7 @@ ApplicationWindow {
     readonly property color cSelectDim: "#b4505050"
 
     readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
+    property bool dragActive: false
 
     function dbg(message) {
         if (verbose)
@@ -58,9 +59,11 @@ ApplicationWindow {
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
     title: "File Search"
 
-    // No quit-on-focus-loss: with input.follow_mouse=1 the compositor steals
-    // focus the moment the cursor hovers off the palette, which would close
-    // it mid-interaction. Escape (and opening a file) is the way out.
+    // No quit-on-focus-loss, ever: with input.follow_mouse=1 the compositor
+    // steals focus the instant the drag ghost leaves the window — quitting
+    // here would kill Qt and cancel the DnD mid-flight before it reaches the
+    // drop target. The palette closes on mouse release / drag finished after
+    // a real drag (see delegate), or on Escape.
 
     Component.onCompleted: {
         index.start()
@@ -199,89 +202,107 @@ ApplicationWindow {
                     color: del.ListView.isCurrentItem ? root.cSelect
                         : ma.containsMouse ? root.cHover : "transparent"
 
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        spacing: 1
+                    // Inner layer that gets dragged: ListView owns the
+                    // delegate's x/y, so moving/resetting the delegate itself
+                    // slams it to the top of the content coordinates.
+                    Item {
+                        id: dragLayer
+                        width: del.width
+                        height: del.height
 
-                        Label {
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            text: del.display
-                            color: del.ListView.isCurrentItem ? root.cSelectText : root.cText
-                            font.family: "JetBrains Mono NF, monospace"
-                            font.pixelSize: 13
-                            elide: Text.ElideMiddle
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 1
+
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                                text: del.display
+                                color: del.ListView.isCurrentItem ? root.cSelectText : root.cText
+                                font.family: "JetBrains Mono NF, monospace"
+                                font.pixelSize: 13
+                                elide: Text.ElideMiddle
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+                                text: del.fileName
+                                color: del.ListView.isCurrentItem ? root.cSelectDim : root.cDim
+                                font.family: "JetBrains Mono NF, monospace"
+                                font.pixelSize: 11
+                                elide: Text.ElideMiddle
+                            }
                         }
-                        Label {
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            text: del.fileName
-                            color: del.ListView.isCurrentItem ? root.cSelectDim : root.cDim
-                            font.family: "JetBrains Mono NF, monospace"
-                            font.pixelSize: 11
-                            elide: Text.ElideMiddle
+
+                        MouseArea {
+                            id: ma
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
+                            cursorShape: Qt.ArrowCursor
+
+                            // Drag the dragLayer (not the delegate): it must
+                            // carry the Drag attached properties itself for
+                            // Drag.Automatic to start the native DnD session.
+                            drag.target: dragLayer
+
+                            onClicked: list.currentIndex = del.index
+                            onDoubleClicked: root.activateIndex(del.index)
+                            onReleased: {
+                                dragLayer.x = 0
+                                dragLayer.y = 0
+                                // Release after a real drag ran its course:
+                                // dismiss. (Normally onDragFinished below
+                                // gets here first; this is the fallback.)
+                                if (root.dragActive)
+                                    Qt.quit()
+                            }
+                            onCanceled: {
+                                // Grab was taken mid-press (native drag took
+                                // over, or a flick started) — never quit here,
+                                // the DnD may still be in flight.
+                                dragLayer.x = 0
+                                dragLayer.y = 0
+                            }
                         }
-                    }
 
-                    MouseArea {
-                        id: ma
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton
-                        cursorShape: Qt.ArrowCursor
-
-                        // Drag the delegate itself: Drag.Automatic only starts
-                        // the native Wayland DnD session when the item being
-                        // dragged carries the Drag attached properties.
-                        drag.target: del
-
-                        onClicked: list.currentIndex = del.index
-                        onDoubleClicked: root.activateIndex(del.index)
-                        onReleased: {
-                            del.x = 0
-                            del.y = 0
+                        // Native drag-and-drop: Automatic mode starts the system
+                        // DnD session once movement passes the platform threshold,
+                        // offering file:/// plus a plain-text path fallback so
+                        // browsers/Dolphin accept files and terminals get a path.
+                        Drag.active: ma.drag.active
+                        Drag.supportedActions: Qt.CopyAction
+                        Drag.proposedAction: Qt.CopyAction
+                        Drag.dragType: Drag.Automatic
+                        Drag.hotSpot: Qt.point(
+                            Math.min(Math.max(ma.mouseX, 0), dragLayer.width),
+                            Math.min(Math.max(ma.mouseY, 0), dragLayer.height))
+                        Drag.mimeData: {
+                            "text/uri-list": del.fileUrl.toString(),
+                            "text/plain": del.fullPath
                         }
-                        onCanceled: {
-                            del.x = 0
-                            del.y = 0
+                        Drag.onDragStarted: {
+                            // Keep the selection bar on the row being dragged.
+                            list.currentIndex = del.index
+                            // Automatic mode hides the source item (its render
+                            // becomes the drag ghost) — keep the row in place.
+                            dragLayer.visible = true
+                            root.dragActive = true
+                            dbg("started: " + del.fullPath)
                         }
-                    }
-
-                    // Native drag-and-drop: Automatic mode starts the system
-                    // DnD session once movement passes the platform threshold,
-                    // offering file:/// plus a plain-text path fallback so
-                    // browsers/Dolphin accept files and terminals get a path.
-                    Drag.active: ma.drag.active
-                    Drag.supportedActions: Qt.CopyAction
-                    Drag.proposedAction: Qt.CopyAction
-                    Drag.dragType: Drag.Automatic
-                    Drag.hotSpot: Qt.point(
-                        Math.min(Math.max(ma.mouseX, 0), del.width),
-                        Math.min(Math.max(ma.mouseY, 0), del.height))
-                    Drag.mimeData: {
-                        "text/uri-list": del.fileUrl.toString(),
-                        "text/plain": del.fullPath
-                    }
-                    Drag.onDragStarted: {
-                        // Automatic mode hides the source item (its render
-                        // becomes the drag ghost) — keep the row in the list.
-                        del.visible = true
-                        dbg("started: " + del.fullPath)
-                    }
-                    Drag.onDragFinished: function(dropAction) {
-                        // Restore unconditionally on every exit path: Qt's
-                        // hide/restore cycle around the drag can leave the
-                        // delegate hidden depending on event ordering.
-                        del.visible = true
-                        del.x = 0
-                        del.y = 0
-                        dbg("finished action=" + dropAction)
-                        // A successful drop means the file reached its
-                        // destination — dismiss the palette.
-                        if (dropAction !== Qt.IgnoreAction)
+                        Drag.onDragFinished: function(dropAction) {
+                            dragLayer.visible = true
+                            dragLayer.x = 0
+                            dragLayer.y = 0
+                            root.dragActive = false
+                            dbg("finished action=" + dropAction)
+                            // Don't trust the drop-action parameter (unreliable
+                            // across Wayland targets): once a real drag ran,
+                            // any ending means the user is done — dismiss.
                             Qt.quit()
+                        }
                     }
                 }
 
