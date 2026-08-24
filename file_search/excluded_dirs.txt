@@ -1,0 +1,8 @@
+node_modules
+target
+.git
+.cache
+.cargo
+Android
+AndroidStudioProjects
+development
