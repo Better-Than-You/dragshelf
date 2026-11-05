@@ -1,13 +1,12 @@
-# caelestia-file-search
+# DragShelf
 
-A Qt6/QML rewrite of the `file_search/` bash prototype: a fast, launcher-style
-file palette for Hyprland/Wayland whose core feature is **native drag-and-drop**
-— grab any result and drop it straight into browsers, Dolphin, editors or
-terminals.
+A fast Qt6/QML file palette for Hyprland/Wayland whose core feature is
+**native drag-and-drop** — grab any result and drop it straight into
+browsers, Dolphin, editors or terminals.
 
-The legacy bash scripts are kept under `file_search/` and share the same cache
-(`~/.cache/fuzzel_file_idx`) and exclude list
-(`~/.local/bin/file_search/excluded_dirs.txt`).
+DragShelf grew out of a fuzzel-based bash prototype; the Qt app fully replaces
+it and the old scripts are gone. The palette still uses the same `fd`-powered
+index, now with configurable excludes and automatic background refreshes.
 
 ## Features
 
@@ -17,10 +16,14 @@ The legacy bash scripts are kept under `file_search/` and share the same cache
   bonuses, start-of-string hits), matched against full paths, ranked results.
 - Native drag-and-drop out of the list via `text/uri-list` (+ `text/plain`
   fallback so terminals receive a plain absolute path).
-- Display formatting identical to the bash/awk prototype: `~` prefix,
-  40-char name truncation preserving extensions, 65-char path collapse.
-  Rows show the truncated path with the bare filename beneath it.
-- Enter opens with `xdg-open`; `Ctrl+Alt+C` copies the absolute path.
+- Rows show the filename with the truncated path beneath it (`~` prefix,
+  40-char name truncation preserving extensions, 65-char path collapse).
+- Enter opens with the system default handler; terminal-only editors
+  (`Terminal=true` .desktop entries such as micro/nano) are launched inside a
+  terminal. `Ctrl+Alt+C` copies the absolute path.
+- Configurable index auto-refresh, exclude rules, and cache location.
+- Optional caelestia theming: reads the shell's wallpaper-generated colours,
+  fonts and spacing when available, with built-in fallbacks.
 
 ## Dependencies (Arch Linux)
 
@@ -37,64 +40,137 @@ needed — the binary embeds its QML module and works from any location.
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-sudo cmake --install build   # /usr/local/bin, or copy to ~/.local/bin
+install -Dm755 build/dragshelf ~/.local/bin/dragshelf
+# or system-wide:
+sudo cmake --install build
 ```
 
-## caelestia shell integration
+## Configuration
 
-The shell registers a `file_search` global shortcut + IPC verb (in
-`modules/Shortcuts.qml`):
+All user configuration lives in `~/.config/dragshelf/` (or
+`$XDG_CONFIG_HOME/dragshelf/`). Both files are created with defaults on first
+run.
 
-```qml
-CustomShortcut {
-    name: "file_search"
-    description: "Open the file search palette"
-    onPressed: root.openFileSearch()
-}
+### `excluded_dirs.txt`
 
-IpcHandler {
-    function open(): void { root.openFileSearch() }
-    target: "file_search"
+One `fd --exclude` glob per line. Blank lines and lines starting with `#` are
+ignored. Example:
+
+```
+node_modules
+target
+.git
+.cache
+development
+```
+
+On first run the file is seeded from the old locations
+(`~/.config/caelestia/file_search/excluded_dirs.txt`, then
+`~/.local/bin/file_search/excluded_dirs.txt`) so existing rules carry over.
+
+### `config.json`
+
+```json
+{
+    "auto_update": true,
+    "auto_update_interval_minutes": 60,
+    "transparency": {
+        "enabled": true,
+        "base": 0.85
+    },
+    "prefix": ":",
+    "files": "f",
+    "folder": "/",
+    "images": "i",
+    "videos": "v",
+    "documents": "d"
 }
 ```
 
-so it can be triggered by `caelestia:file_search` from Hyprland's Lua config:
+A ready-to-copy template lives in [`config.json.example`](config.json.example).
+
+- `auto_update` — when `true`, refresh the index after the cache gets older
+  than the interval. Set to `false` to rebuild only when the cache is missing
+  or when you press `Ctrl+R`.
+- `auto_update_interval_minutes` — how old the cache may get before a
+  background refresh, clamped to 1 minute … 7 days.
+- `transparency.enabled` — `true` renders the palette surface translucent;
+  `false` keeps it fully opaque.
+- `transparency.base` — surface opacity from `0.0` (invisible) to `1.0`
+  (opaque), clamped. When the `transparency` block is omitted entirely,
+  DragShelf mirrors `appearance.transparency` from the caelestia shell config;
+  with neither present it stays opaque. The value is read at startup, so
+  restart the palette after editing it.
+- `prefix` — the character that starts a filter (`:` by default). The category
+  keys below map a category to the key typed after it: `:/` folders, `:i`
+  images, `:v` videos, `:d` documents, `:f` files. Category prefixes are one
+  character; setting one to `""` disables it. A nested
+  `"prefixes": { … }` object is also accepted.
+- Once a valid prefix is typed, the `:/`-style token disappears from the field
+  and a category chip (icon + name) at the start of the field shows the active
+  filter. Inside a filter, Escape removes the chip but keeps the query and
+  returns to a normal search; a second Escape closes the palette. Backspace on
+  an empty filtered query goes back to `:` and waits for a prefix. Typing an
+  unknown prefix (`:x`) clears the whole field.
+
+A refresh never blocks the current palette: DragShelf loads the existing cache
+immediately and spawns a headless `dragshelf --rebuild-index` process. The next
+launch uses the freshly built index. Missing or invalid config values fall back
+to the defaults above.
+
+Cache location: `~/.cache/dragshelf/index` (or `$XDG_CACHE_HOME/dragshelf/index`).
+A legacy `~/.cache/fuzzel_file_idx` is migrated automatically on first run.
+
+## Desktop integration
+
+Bind it in Hyprland (`~/.config/caelestia/hypr-user.lua`):
 
 ```lua
-hl.bind("ALT + Space", hl.dsp.global("caelestia:file_search"))
--- or directly:
-hl.bind("ALT + F", hl.dsp.exec_cmd("caelestia-file-search"))
+local home = os.getenv("HOME")
+
+hl.bind(
+    vars.kbFileSearch,
+    hl.dsp.exec_cmd(home .. "/.local/bin/dragshelf", {
+        float = true,
+        size = { 800, 600 },
+        center = true,
+    })
+)
 ```
 
-Each invocation spawns a fresh instance (same model as fuzzel); it quits on
-Escape or after opening a file — deliberately *not* on focus loss, which
+Only one palette runs at a time: launching DragShelf while it is already open
+raises the existing window (best-effort under Wayland) and exits. It quits on
+Escape (after clearing an active prefix filter, if any), after opening a file,
+or after a drag completes — deliberately *not* on focus loss, which
 `input.follow_mouse = 1` setups would trigger on every stray hover.
+
+The Wayland app_id is `dragshelf`; use that in floating/pinned window rules.
 
 ## Keybindings (in-app)
 
 | Key         | Action                          |
 |-------------|---------------------------------|
 | type        | fuzzy filter                    |
+| `:…`        | category prefix (see config)    |
 | Up / Down   | move selection                  |
 | Enter       | open selected file (`xdg-open`) |
 | Ctrl+Alt+C  | copy absolute path              |
 | Ctrl+R      | drop cache and rebuild index    |
-| Escape      | quit                            |
+| Escape      | clear filter, then quit         |
 | mouse drag  | native drag-and-drop of the row |
+
+## Command line
+
+- `dragshelf` — open the palette.
+- `dragshelf --verbose` — log DnD start/finish and QML diagnostics to stderr.
+- `dragshelf --rebuild-index` — rebuild the cache headlessly (used internally
+  for background auto-updates; safe to run from a timer or manually).
 
 ## Notes
 
-- First run (or missing cache) triggers an `fd --type f --type d` scan over
-  `$HOME`, honoring exclude rules read from (in priority order):
-  1. `$XDG_CONFIG_HOME/caelestia/file_search/excluded_dirs.txt`
-  2. `~/.config/caelestia/file_search/excluded_dirs.txt`
-  3. legacy `~/.local/bin/file_search/excluded_dirs.txt`
-
-  Blank lines and `#` comments are skipped; entries are raw `fd --exclude`
-  globs. The result is written atomically back to the fuzzel cache path,
-  staying interoperable with the bash scripts.
+- First run (or a missing cache) triggers a full `fd --type f --type d` scan
+  over `$HOME`, honoring the exclude rules above.
 - Legacy tab-separated caches (`display\tfull`) are read fine; only the full
   path column is used.
-- The window's Wayland app_id is `caelestia-file-search`; a floating/pinned
-  Hyprland window rule for that class is recommended (see
-  `~/.config/caelestia/hypr-user.lua`).
+- Colours are read once at startup, so a running palette won't live-reload on
+  wallpaper change — restart it.

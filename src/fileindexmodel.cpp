@@ -1,10 +1,17 @@
 #include "fileindexmodel.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
+#include <QMimeDatabase>
 #include <QPointer>
 #include <QProcess>
 #include <QSaveFile>
@@ -20,29 +27,205 @@ namespace {
 constexpr int BatchSize = 2048;
 constexpr int MaxNameLen = 40;
 constexpr int MaxDisplayLen = 65;
+constexpr int DefaultAutoUpdateIntervalMinutes = 60;
+
+QString configHome()
+{
+    return qEnvironmentVariable("XDG_CONFIG_HOME", QDir::homePath() + u"/.config"_s);
+}
+
+bool verboseLogging()
+{
+    return QCoreApplication::arguments().contains(u"--verbose"_s);
+}
+
+QString cacheHome()
+{
+    return qEnvironmentVariable("XDG_CACHE_HOME", QDir::homePath() + u"/.cache"_s);
+}
+
+QString configDir()
+{
+    return configHome() + u"/dragshelf"_s;
+}
+
+QString configFilePath()
+{
+    return configDir() + u"/config.json"_s;
+}
+
+QString excludeFilePath()
+{
+    return configDir() + u"/excluded_dirs.txt"_s;
+}
 
 QString cacheFilePath()
+{
+    return cacheHome() + u"/dragshelf/index"_s;
+}
+
+QString legacyCacheFilePath()
 {
     return QDir::homePath() + u"/.cache/fuzzel_file_idx"_s;
 }
 
-// Exclude rules live in the caelestia config tree (easy to edit alongside
-// the rest of the desktop config); falls back to the legacy path used by
-// the bash prototype. TODO: fold into shell.json later.
-QString excludeFilePath()
+// Category prefixes are configurable but these defaults mean a config written
+// by an older DragShelf (or no config at all) still gets the whole feature.
+QMap<QString, QString> defaultPrefixCategories()
 {
-    const QString relative = u"/caelestia/file_search/excluded_dirs.txt"_s;
-    const QString xdg = qEnvironmentVariable("XDG_CONFIG_HOME");
-    if (!xdg.isEmpty() && QFileInfo::exists(xdg + relative))
-        return xdg + relative;
-    const QString defaultConfig = QDir::homePath() + u"/.config"_s + relative;
-    if (QFileInfo::exists(defaultConfig))
-        return defaultConfig;
-    return QDir::homePath() + u"/.local/bin/file_search/excluded_dirs.txt"_s;
+    return {
+        { u"files"_s, u"f"_s },
+        { u"folder"_s, u"/"_s },
+        { u"images"_s, u"i"_s },
+        { u"videos"_s, u"v"_s },
+        { u"documents"_s, u"d"_s },
+    };
 }
 
-// Same parsing rules as the bash scripts: trim whitespace, skip blank lines
-// and '#' comments; entries are passed to fd as raw --exclude globs.
+struct Settings {
+    bool autoUpdate = true;
+    int intervalMinutes = DefaultAutoUpdateIntervalMinutes;
+    QString prefixTrigger = u":"_s;
+    QMap<QString, QString> prefixCategories = defaultPrefixCategories();
+};
+
+Settings loadSettings()
+{
+    Settings settings;
+    QFile file(configFilePath());
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return settings;
+
+    const QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
+    settings.autoUpdate = obj.value(u"auto_update"_s).toBool(settings.autoUpdate);
+    settings.intervalMinutes = obj.value(u"auto_update_interval_minutes"_s)
+                                   .toInt(settings.intervalMinutes);
+    settings.intervalMinutes = qBound(1, settings.intervalMinutes, 7 * 24 * 60);
+
+    // Flat layout (as documented in config.json.example):
+    //   "prefix": ":", "files": "f", "folder": "/", …
+    // A nested "prefixes" object is accepted too.
+    const QString trigger = obj.value(u"prefix"_s).toString();
+    if (!trigger.isEmpty())
+        settings.prefixTrigger = trigger;
+
+    QJsonObject prefixes = obj.value(u"prefixes"_s).toObject();
+    for (const QString &key : defaultPrefixCategories().keys()) {
+        if (!prefixes.contains(key) && obj.contains(key))
+            prefixes.insert(key, obj.value(key));
+    }
+    for (auto it = prefixes.constBegin(); it != prefixes.constEnd(); ++it) {
+        const QString key = it.key().trimmed().toLower();
+        if (key.isEmpty() || key == u"prefix"_s)
+            continue;
+        const QString value = it.value().toString().trimmed();
+        if (value.isEmpty()) {
+            settings.prefixCategories.remove(key); // empty disables the category
+        } else {
+            // Category prefixes are one character: ":/", ":i", ":v", ….
+            settings.prefixCategories.insert(key, value.left(1));
+        }
+    }
+
+    return settings;
+}
+
+void ensureConfigFiles()
+{
+    QDir().mkpath(configDir());
+    QDir().mkpath(cacheHome() + u"/dragshelf"_s);
+
+    if (!QFileInfo::exists(excludeFilePath())) {
+        // Seed from the pre-rename location so existing rules survive.
+        QByteArray seed;
+        const QStringList legacyPaths = {
+            configHome() + u"/caelestia/file_search/excluded_dirs.txt"_s,
+            QDir::homePath() + u"/.local/bin/file_search/excluded_dirs.txt"_s,
+        };
+        for (const QString &path : legacyPaths) {
+            QFile file(path);
+            if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                seed = file.readAll();
+                break;
+            }
+        }
+
+        QFile file(excludeFilePath());
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            file.write("# dragshelf: one fd --exclude glob per line.\n"
+                       "# Blank lines and lines starting with '#' are ignored.\n");
+            if (seed.isEmpty()) {
+                file.write("node_modules\ntarget\n.git\n.cache\n.cargo\n"
+                           "Android\nAndroidStudioProjects\ndevelopment\n");
+            } else {
+                file.write(seed);
+                if (!seed.endsWith('\n'))
+                    file.write("\n");
+            }
+        }
+    }
+
+    if (!QFileInfo::exists(configFilePath())) {
+        QJsonObject transparency;
+        transparency.insert(u"enabled"_s, true);
+        transparency.insert(u"base"_s, 0.85);
+
+        QJsonObject defaults;
+        defaults.insert(u"auto_update"_s, true);
+        defaults.insert(u"auto_update_interval_minutes"_s, DefaultAutoUpdateIntervalMinutes);
+        defaults.insert(u"transparency"_s, transparency);
+        // Prefix filter: trigger char plus one prefix per category.
+        defaults.insert(u"prefix"_s, u":"_s);
+        const QMap<QString, QString> categories = defaultPrefixCategories();
+        for (auto it = categories.constBegin(); it != categories.constEnd(); ++it)
+            defaults.insert(it.key(), it.value());
+        QFile file(configFilePath());
+        if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+            file.write(QJsonDocument(defaults).toJson(QJsonDocument::Indented));
+    }
+}
+
+void migrateLegacyCache()
+{
+    if (QFileInfo::exists(cacheFilePath()))
+        return;
+    if (!QFileInfo::exists(legacyCacheFilePath()))
+        return;
+    QDir().mkpath(cacheHome() + u"/dragshelf"_s);
+    if (!QFile::rename(legacyCacheFilePath(), cacheFilePath())) {
+        if (QFile::copy(legacyCacheFilePath(), cacheFilePath()))
+            QFile::remove(legacyCacheFilePath());
+    }
+}
+
+bool autoUpdateDue()
+{
+    const Settings settings = loadSettings();
+    if (!settings.autoUpdate)
+        return false;
+
+    const QFileInfo info(cacheFilePath());
+    if (!info.exists())
+        return false;
+    const QDateTime modified = info.lastModified();
+    if (!modified.isValid())
+        return true;
+    const qint64 ageSeconds = modified.secsTo(QDateTime::currentDateTime());
+    return ageSeconds >= qint64(settings.intervalMinutes) * 60;
+}
+
+void maybeStartBackgroundUpdate()
+{
+    if (!autoUpdateDue())
+        return;
+    // Rebuild out of process so this window can keep searching the current
+    // cache; the next launch picks up the fresh index.
+    QProcess::startDetached(QCoreApplication::applicationFilePath(),
+                            {u"--rebuild-index"_s});
+}
+
+// Same parsing rules as the retired bash scripts: trim whitespace, skip blank
+// lines and '#' comments; entries are passed to fd as raw --exclude globs.
 QStringList parseExcludePatterns()
 {
     QStringList patterns;
@@ -58,7 +241,7 @@ QStringList parseExcludePatterns()
     return patterns;
 }
 
-// Faithful C++ port of the awk formatter in file_search.sh:
+// Faithful C++ port of the retired bash formatter:
 //  - "~" prefix for paths under $HOME
 //  - name components longer than 40 chars keep their extension ("stem...ext")
 //  - display paths longer than 65 chars collapse middle directories
@@ -95,6 +278,78 @@ QString formatDisplayPath(const QString &fullPath, const QString &home)
             joined = truncated[0] + u"/.../" + truncated[2];
     }
     return joined;
+}
+
+// Directory names whose contents are build output, caches or logs rather than
+// files a user would want to drag out. Entries under these still appear (and
+// are searchable) but are ranked below real user content.
+bool hasNoisyComponent(const QString &path)
+{
+    static const QSet<QString> noisy = {
+        u"build"_s,      u"target"_s,     u"node_modules"_s, u"dist"_s,
+        u"out"_s,        u"__pycache__"_s, u".git"_s,        u"venv"_s,
+        u".venv"_s,      u"CMakeFiles"_s, u"cmake-build-debug"_s,
+        u"cmake-build-release"_s,          u"webCaches"_s,
+        u"SDKCaches"_s,  u"telemetry"_s,  u"logs"_s,         u"GPUCache"_s,
+        u"CacheStorage"_s,
+    };
+    const QStringList parts = path.split(u'/', Qt::SkipEmptyParts);
+    for (const QString &part : parts) {
+        if (noisy.contains(part))
+            return true;
+    }
+    return false;
+}
+
+// Ranking penalty for generated trees: shove them behind a month of ordinary
+// recency so a recently-written log or cache never outranks real files, while
+// a search can still reach them.
+constexpr qint64 NoisyPenaltyMs = qint64(30) * 24 * 60 * 60 * 1000;
+
+// --- Prefix filter categories --------------------------------------------
+//
+// A category only matches by extension; the model already knows whether an
+// entry is a directory, so "folder"/"files" need no extension list. Kept as
+// static sets to avoid rebuilding them on every filter pass.
+
+bool pathHasExtension(const QString &path, const QSet<QString> &extensions)
+{
+    const qsizetype slash = path.lastIndexOf(u'/');
+    const qsizetype dot = path.lastIndexOf(u'.');
+    if (dot <= slash + 1 || dot == path.size() - 1)
+        return false;
+    return extensions.contains(path.mid(dot + 1).toLower());
+}
+
+const QSet<QString> &imageExtensions()
+{
+    static const QSet<QString> extensions = {
+        u"png"_s,  u"jpg"_s,  u"jpeg"_s, u"gif"_s,  u"webp"_s, u"svg"_s,
+        u"ico"_s,  u"avif"_s, u"heic"_s, u"heif"_s, u"bmp"_s,  u"tif"_s,
+        u"tiff"_s, u"jxl"_s,
+    };
+    return extensions;
+}
+
+const QSet<QString> &videoExtensions()
+{
+    static const QSet<QString> extensions = {
+        u"mp4"_s, u"mkv"_s, u"mov"_s, u"webm"_s, u"avi"_s,
+        u"flv"_s, u"m4v"_s, u"mpg"_s, u"mpeg"_s, u"wmv"_s,
+        u"3gp"_s, u"ts"_s,  u"ogv"_s,
+    };
+    return extensions;
+}
+
+const QSet<QString> &documentExtensions()
+{
+    static const QSet<QString> extensions = {
+        u"pdf"_s,  u"doc"_s,  u"docx"_s, u"odt"_s,  u"rtf"_s,  u"txt"_s,
+        u"md"_s,   u"markdown"_s, u"csv"_s, u"xls"_s, u"xlsx"_s, u"ods"_s,
+        u"ppt"_s,  u"pptx"_s, u"odp"_s,  u"epub"_s, u"tex"_s,  u"rst"_s,
+        u"org"_s,
+    };
+    return extensions;
 }
 
 // Greedy subsequence matcher with fzf-style scoring bonuses:
@@ -170,11 +425,392 @@ void showToast(const QString &kind, const QString &message)
                             {u"shell"_s, u"toaster"_s, kind, u"System"_s, message, icon});
 }
 
+// --- Opening files --------------------------------------------------------
+//
+// xdg-open (and QDesktopServices, which delegates to it on Linux) ignores the
+// `Terminal=true` flag in .desktop entries. Opening a text file whose default
+// editor is micro/nano therefore fails with "open /dev/tty: no such device or
+// address". Resolve the handler ourselves and wrap terminal-required apps in
+// a terminal emulator.
+
+struct DesktopEntry {
+    QString exec;
+    QString icon;
+    QString name;
+    bool terminal = false;
+};
+
+DesktopEntry readDesktopEntry(const QString &path)
+{
+    DesktopEntry entry;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return entry;
+
+    bool inMain = false;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.isEmpty() || line.startsWith(u'#'))
+            continue;
+        if (line.startsWith(u'[')) {
+            inMain = line == u"[Desktop Entry]"_s;
+            continue;
+        }
+        if (!inMain)
+            continue;
+        const qsizetype eq = line.indexOf(u'=');
+        if (eq < 0)
+            continue;
+        const QString key = line.left(eq);
+        const QString value = line.mid(eq + 1);
+        if (key == u"Exec"_s)
+            entry.exec = value;
+        else if (key == u"Icon"_s)
+            entry.icon = value;
+        else if (key == u"Name"_s)
+            entry.name = value;
+        else if (key == u"Terminal"_s)
+            entry.terminal = value.trimmed().compare(u"true"_s, Qt::CaseInsensitive) == 0;
+    }
+    return entry;
+}
+
+QString defaultDesktopFile(const QString &mimeType)
+{
+    if (mimeType.isEmpty())
+        return {};
+
+    qInfo() << "defaultDesktopFile mimeType:" << mimeType;
+
+    QProcess proc;
+    proc.start(u"xdg-mime"_s, {u"query"_s, u"default"_s, mimeType});
+    if (!proc.waitForFinished(1500) || proc.exitStatus() != QProcess::NormalExit
+        || proc.exitCode() != 0) {
+        return {};
+    }
+    const QString id = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+    qInfo() << "defaultDesktopFile id:" << id;
+    if (id.isEmpty())
+        return {};
+
+    const QStringList applicationDirs =
+        QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+    for (const QString &dir : applicationDirs) {
+        const QString candidate = dir + u'/' + id;
+        if (QFileInfo::exists(candidate))
+            return candidate;
+    }
+    return {};
+}
+
+// Desktop-entry command line tokenizer: whitespace separates arguments,
+// double quotes group them, and backslash escapes the next character.
+QStringList splitDesktopExec(const QString &exec)
+{
+    QStringList args;
+    QString current;
+    bool inQuotes = false;
+    bool started = false;
+
+    for (qsizetype i = 0; i < exec.size(); ++i) {
+        const QChar c = exec.at(i);
+        if (c == u'\\' && i + 1 < exec.size()) {
+            current += exec.at(++i);
+            started = true;
+        } else if (c == u'"') {
+            inQuotes = !inQuotes;
+            started = true;
+        } else if (!inQuotes && c.isSpace()) {
+            if (started) {
+                args.append(current);
+                current.clear();
+                started = false;
+            }
+        } else {
+            current += c;
+            started = true;
+        }
+    }
+    if (started)
+        args.append(current);
+    return args;
+}
+
+// Expand the desktop-entry field codes we care about for a single local path.
+QStringList expandExec(const QString &exec, const QString &path,
+                       const QString &desktopFile, const DesktopEntry &entry)
+{
+    QStringList args;
+    bool usedPathField = false;
+    for (const QString &rawArg : splitDesktopExec(exec)) {
+        QString arg;
+        for (qsizetype i = 0; i < rawArg.size(); ++i) {
+            const QChar c = rawArg.at(i);
+            if (c != u'%' || i + 1 >= rawArg.size()) {
+                arg += c;
+                continue;
+            }
+            switch (rawArg.at(++i).unicode()) {
+            case u'f':
+            case u'F':
+            case u'u':
+            case u'U':
+                arg += path;
+                usedPathField = true;
+                break;
+            case u'i':
+                if (!entry.icon.isEmpty())
+                    args << u"--icon"_s << entry.icon;
+                break;
+            case u'c':
+                arg += entry.name;
+                break;
+            case u'k':
+                arg += desktopFile;
+                break;
+            case u'%':
+                arg += u'%';
+                break;
+            default:
+                break; // deprecated/unknown field code: drop it
+            }
+        }
+        if (!arg.isEmpty())
+            args.append(arg);
+    }
+    // Per desktop-entry behavior, if no file/url field code is present,
+    // pass the target path as a trailing argument.
+    if (!usedPathField && !path.isEmpty())
+        args.append(path);
+    return args;
+}
+
+bool launchDetachedCommand(const QStringList &command)
+{
+    if (command.isEmpty()) {
+        if (verboseLogging())
+            qInfo() << "open: empty command";
+        return false;
+    }
+
+    QStringList args = command;
+    const QString program = args.takeFirst();
+    qint64 pid = 0;
+    const bool ok = QProcess::startDetached(program, args, QString(), &pid);
+    if (verboseLogging()) {
+        qInfo() << "open: launchDetached" << program << args << "ok" << ok << "pid" << pid;
+    }
+    return ok;
+}
+
+QStringList terminalPrefix()
+{
+    const QString xdgTerminal = QStandardPaths::findExecutable(u"xdg-terminal-exec"_s);
+    if (!xdgTerminal.isEmpty())
+        return {xdgTerminal};
+
+    QStringList prefix = QProcess::splitCommand(qEnvironmentVariable("TERMINAL"));
+    if (!prefix.isEmpty() && QStandardPaths::findExecutable(prefix.first()).isEmpty())
+        prefix.clear();
+
+    if (prefix.isEmpty()) {
+        struct Candidate {
+            const char *exe;
+            const char *flag; // nullptr: pass the command directly
+        };
+        static const Candidate candidates[] = {
+            { "kitty", nullptr },    { "foot", nullptr },
+            { "alacritty", "-e" },   { "wezterm", "start" },
+            { "ghostty", "-e" },     { "konsole", "-e" },
+            { "gnome-terminal", "--" }, { "xterm", "-e" },
+            { "urxvt", "-e" },       { "st", "-e" },
+        };
+        for (const Candidate &candidate : candidates) {
+            const QString exe = QStandardPaths::findExecutable(QString::fromLatin1(candidate.exe));
+            if (exe.isEmpty())
+                continue;
+            prefix << exe;
+            if (candidate.flag) {
+                if (qstrcmp(candidate.flag, "start") == 0)
+                    prefix << u"start"_s << u"--"_s;
+                else
+                    prefix << QString::fromLatin1(candidate.flag);
+            }
+            break;
+        }
+    }
+    return prefix;
+}
+
+bool launchInTerminal(const QStringList &command)
+{
+    if (command.isEmpty())
+        return false;
+    QStringList args = terminalPrefix();
+    if (args.isEmpty()) {
+        if (verboseLogging())
+            qInfo() << "open: no terminal emulator found for" << command;
+        return false;
+    }
+    const QString program = args.takeFirst();
+    args += command;
+    if (verboseLogging())
+        qInfo() << "open: launching" << program << args;
+    return QProcess::startDetached(program, args);
+}
+
 } // namespace
+
+FileIndexModel::Entry FileIndexModel::makeEntry(const QString &path, const QString &home)
+{
+    Entry entry;
+    entry.path = path;
+    entry.display = formatDisplayPath(path, home);
+
+    const QFileInfo info(path);
+    entry.isDir = info.isDir();
+    entry.rankMs = info.lastModified().toMSecsSinceEpoch();
+    if (hasNoisyComponent(path))
+        entry.rankMs -= NoisyPenaltyMs;
+    return entry;
+}
+
+// Newest first. Generated trees already carry a penalty in rankMs. On equal
+// timestamps put files before directories, then fall back to path for a stable
+// order (many checkout files share the same mtime).
+bool FileIndexModel::entryLess(const Entry &a, const Entry &b)
+{
+    if (a.rankMs != b.rankMs)
+        return a.rankMs > b.rankMs;
+    if (a.isDir != b.isDir)
+        return !a.isDir;
+    return a.path < b.path;
+}
+
+bool FileIndexModel::categoryMatches(const QString &category, const Entry &entry)
+{
+    if (category == u"files"_s || category == u"file"_s)
+        return !entry.isDir;
+    if (category == u"folder"_s || category == u"folders"_s
+        || category == u"directories"_s) {
+        return entry.isDir;
+    }
+    if (entry.isDir)
+        return false;
+
+    if (category == u"images"_s || category == u"image"_s)
+        return pathHasExtension(entry.path, imageExtensions());
+    if (category == u"videos"_s || category == u"video"_s)
+        return pathHasExtension(entry.path, videoExtensions());
+    if (category == u"documents"_s || category == u"document"_s)
+        return pathHasExtension(entry.path, documentExtensions());
+    return false;
+}
+
+QString FileIndexModel::categoryForPrefix(const QString &rest, QString *prefixOut) const
+{
+    QString bestCategory;
+    QString bestPrefix;
+    for (auto it = m_prefixCategories.constBegin(); it != m_prefixCategories.constEnd(); ++it) {
+        const QString &prefix = it.value();
+        if (prefix.isEmpty() || !rest.startsWith(prefix))
+            continue;
+        // Config values are single characters, but keep the longest-match
+        // rule so the parser stays correct if that ever changes.
+        if (prefix.size() > bestPrefix.size()) {
+            bestPrefix = prefix;
+            bestCategory = it.key();
+        }
+    }
+    if (prefixOut)
+        *prefixOut = bestPrefix;
+    return bestCategory;
+}
+
+void FileIndexModel::parseFilterText(const QString &text, QString *query,
+                                     QString *category) const
+{
+    *query = text;
+    category->clear();
+
+    if (m_prefixTrigger.isEmpty() || !text.startsWith(m_prefixTrigger))
+        return;
+
+    const QString rest = text.mid(m_prefixTrigger.size());
+    if (rest.isEmpty()) {
+        // Just the trigger: show the unfiltered list while waiting for a key.
+        query->clear();
+        return;
+    }
+
+    QString matchedPrefix;
+    const QString matchedCategory = categoryForPrefix(rest, &matchedPrefix);
+    if (matchedCategory.isEmpty())
+        return; // unknown prefix: leave the raw text as the query
+
+    *category = matchedCategory;
+    *query = rest.mid(matchedPrefix.size()).trimmed();
+}
+
+QString FileIndexModel::prefixState(const QString &text) const
+{
+    if (m_prefixTrigger.isEmpty() || !text.startsWith(m_prefixTrigger))
+        return u"none"_s;
+    const QString rest = text.mid(m_prefixTrigger.size());
+    if (rest.isEmpty())
+        return u"waiting"_s;
+    QString prefix;
+    return categoryForPrefix(rest, &prefix).isEmpty() ? u"invalid"_s : u"active"_s;
+}
+
+QString FileIndexModel::prefixQuery(const QString &text) const
+{
+    QString query;
+    QString category;
+    parseFilterText(text, &query, &category);
+    return query;
+}
+
+QString FileIndexModel::prefixCategory(const QString &text) const
+{
+    QString query;
+    QString category;
+    parseFilterText(text, &query, &category);
+    return category;
+}
+
+QString FileIndexModel::prefixToken(const QString &text) const
+{
+    if (m_prefixTrigger.isEmpty() || !text.startsWith(m_prefixTrigger))
+        return {};
+    const QString rest = text.mid(m_prefixTrigger.size());
+    if (rest.isEmpty())
+        return m_prefixTrigger;
+    QString matchedPrefix;
+    if (categoryForPrefix(rest, &matchedPrefix).isEmpty())
+        return {};
+    return m_prefixTrigger + matchedPrefix;
+}
+
+QString FileIndexModel::prefixHints() const
+{
+    if (m_prefixTrigger.isEmpty())
+        return {};
+    QStringList hints;
+    for (auto it = m_prefixCategories.constBegin(); it != m_prefixCategories.constEnd(); ++it) {
+        if (it.value().isEmpty())
+            continue;
+        hints.append(m_prefixTrigger + it.value() + u" "_s + it.key());
+    }
+    return hints.join(u"  ·  "_s);
+}
 
 FileIndexModel::FileIndexModel(QObject *parent)
     : QAbstractListModel(parent)
 {
+    const Settings settings = loadSettings();
+    m_prefixTrigger = settings.prefixTrigger;
+    m_prefixCategories = settings.prefixCategories;
 }
 
 // Defined out of line: unique_ptr<QSaveFile> members need the complete type.
@@ -201,6 +837,7 @@ QVariant FileIndexModel::data(const QModelIndex &index, int role) const
     case DisplayRole:  return entry->display;
     case FullPathRole: return entry->path;
     case FileUrlRole:  return QUrl::fromLocalFile(entry->path);
+    case IsDirRole:    return entry->isDir;
     case FileNameRole: {
         // Directories carry a trailing slash — strip it so they get a
         // proper name too ("~/a/Games/" -> "Games").
@@ -220,6 +857,7 @@ QHash<int, QByteArray> FileIndexModel::roleNames() const
         {FullPathRole, "fullPath"},
         {FileUrlRole, "fileUrl"},
         {FileNameRole, "fileName"},
+        {IsDirRole, "isDir"},
     };
 }
 
@@ -243,20 +881,80 @@ void FileIndexModel::start()
     if (m_started)
         return;
     m_started = true;
-    if (QFileInfo::exists(cacheFilePath()))
+    ensureConfigFiles();
+    migrateLegacyCache();
+    if (QFileInfo::exists(cacheFilePath())) {
         loadFromCache();
-    else
+        maybeStartBackgroundUpdate();
+    } else {
         rebuild();
+    }
+}
+
+bool FileIndexModel::rebuildCacheHeadless()
+{
+    ensureConfigFiles();
+
+    const QString fd = QStandardPaths::findExecutable(u"fd"_s);
+    if (fd.isEmpty())
+        return false;
+
+    QDir().mkpath(cacheHome() + u"/dragshelf"_s);
+
+    // Coalesce overlapping launches: only one background rebuild at a time.
+    QLockFile lock(cacheHome() + u"/dragshelf/rebuild.lock"_s);
+    lock.setStaleLockTime(15 * 60 * 1000);
+    if (!lock.tryLock(0))
+        return true;
+
+    QStringList args;
+    for (const QString &pattern : parseExcludePatterns())
+        args << u"--exclude"_s << pattern;
+    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << QDir::homePath();
+
+    QProcess proc;
+    proc.setProgram(fd);
+    proc.setArguments(args);
+    proc.start();
+    if (!proc.waitForStarted(5000))
+        return false;
+    if (!proc.waitForFinished(-1)) {
+        proc.kill();
+        return false;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+        return false;
+
+    QSaveFile writer(cacheFilePath());
+    if (!writer.open(QIODevice::WriteOnly | QIODevice::Text))
+        return false;
+
+    QSet<QString> seen;
+    const QList<QByteArray> lines = proc.readAllStandardOutput().split('\n');
+    for (QByteArray raw : lines) {
+        if (raw.endsWith('\r'))
+            raw.chop(1);
+        if (raw.isEmpty())
+            continue;
+        const QString path = QString::fromUtf8(raw);
+        if (seen.contains(path))
+            continue;
+        seen.insert(path);
+        writer.write(raw + '\n');
+    }
+    return writer.commit();
 }
 
 void FileIndexModel::setFilter(const QString &text)
 {
-    m_filter = text;
+    parseFilterText(text, &m_filter, &m_category);
     // Filtering needs a frozen snapshot; defer until the build finishes.
     if (!m_frozen)
         return;
-    if (m_filterApplied && text == m_appliedFilter)
+    if (m_filterApplied && m_filter == m_appliedFilter
+        && m_category == m_appliedCategory) {
         return;
+    }
     applyFilter();
 }
 
@@ -295,10 +993,9 @@ void FileIndexModel::loadFromCache()
             if (path.isEmpty() || seen.contains(path))
                 continue;
             seen.insert(path);
-            staged.push_back({path, formatDisplayPath(path, home)});
+            staged.push_back(makeEntry(path, home));
         }
-        std::sort(staged.begin(), staged.end(),
-                  [](const Entry &a, const Entry &b) { return a.path < b.path; });
+        std::sort(staged.begin(), staged.end(), entryLess);
 
         for (size_t off = 0; off < staged.size(); off += BatchSize) {
             if (gen != m_generation.load())
@@ -416,7 +1113,7 @@ void FileIndexModel::consumeFdLine(QByteArray raw)
     m_seen->insert(path);
     if (m_cacheWriter)
         m_cacheWriter->write(raw + '\n');
-    m_batchBuf.append({path, formatDisplayPath(path, QDir::homePath())});
+    m_batchBuf.append(makeEntry(path, QDir::homePath()));
     if (m_batchBuf.size() >= BatchSize)
         flushBatchBuffer();
 }
@@ -459,6 +1156,12 @@ void FileIndexModel::finishBuild(quint64 gen)
     if (gen != m_generation.load())
         return;
 
+    // fd's parallel walk yields entries in an unstable order (two runs can
+    // disagree), so rank here exactly like loadFromCache() does. Recently
+    // touched user files land on top; generated/build trees are demoted.
+    // applyFilter() below rebuilds m_rows against this ranked snapshot.
+    std::sort(m_staging.begin(), m_staging.end(), entryLess);
+
     m_entries = std::make_shared<const std::vector<Entry>>(std::move(m_staging));
     m_staging.clear();
     m_staging.shrink_to_fit();
@@ -470,8 +1173,10 @@ void FileIndexModel::finishBuild(quint64 gen)
     }
     emit countsChanged();
 
-    if (!m_filterApplied || m_appliedFilter != m_filter)
+    if (!m_filterApplied || m_appliedFilter != m_filter
+        || m_appliedCategory != m_category) {
         applyFilter();
+    }
 }
 
 void FileIndexModel::resetRows()
@@ -485,6 +1190,7 @@ void FileIndexModel::resetRows()
 void FileIndexModel::applyFilter()
 {
     m_appliedFilter = m_filter;
+    m_appliedCategory = m_category;
     m_filterApplied = true;
 
     const quint64 gen = ++m_generation;
@@ -495,56 +1201,117 @@ void FileIndexModel::applyFilter()
     const auto snapshot = m_entries; // workers keep it alive even across rebuilds
     const int total = int(snapshot->size());
 
-    QThreadPool::globalInstance()->start([this, gen, snapshot, filter = m_filter, total]() mutable {
-        if (filter.isEmpty()) {
-            // Unfiltered view streamed as identity batches.
-            for (int base = 0; base < total; base += BatchSize) {
+    QThreadPool::globalInstance()->start(
+        [this, gen, snapshot, filter = m_filter, category = m_category, total]() mutable {
+            if (filter.isEmpty() && category.isEmpty()) {
+                // Unfiltered view streamed as identity batches.
+                for (int base = 0; base < total; base += BatchSize) {
+                    if (gen != m_generation.load())
+                        return;
+                    QVector<int> batch;
+                    batch.reserve(qMin(BatchSize, total - base));
+                    for (int i = base; i < qMin(base + BatchSize, total); ++i)
+                        batch.append(i);
+                    QMetaObject::invokeMethod(
+                        this, [this, gen, batch] { insertRowBatch(gen, batch); },
+                        Qt::QueuedConnection);
+                }
+                return;
+            }
+
+            const QString needle = filter.toLower();
+            std::vector<std::pair<int, int>> scored; // (score, index)
+            scored.reserve(size_t(total / 8 + 16));
+            for (int i = 0; i < total; ++i) {
+                if ((i & 0xFFF) == 0 && gen != m_generation.load())
+                    return;
+                const Entry &entry = (*snapshot)[size_t(i)];
+                if (!category.isEmpty() && !categoryMatches(category, entry))
+                    continue;
+                int s = 0;
+                if (!needle.isEmpty() && !fuzzyMatch(needle, entry.path, &s))
+                    continue;
+                scored.emplace_back(s, i);
+            }
+            std::sort(scored.begin(), scored.end(), [&snapshot](const auto &a, const auto &b) {
+                if (a.first != b.first)
+                    return a.first > b.first;
+                // Equal fuzzy scores: show the more recent/useful file first.
+                return entryLess((*snapshot)[size_t(a.second)], (*snapshot)[size_t(b.second)]);
+            });
+
+            for (size_t off = 0; off < scored.size(); off += size_t(BatchSize)) {
                 if (gen != m_generation.load())
                     return;
+                const size_t end = qMin(off + size_t(BatchSize), scored.size());
                 QVector<int> batch;
-                batch.reserve(qMin(BatchSize, total - base));
-                for (int i = base; i < qMin(base + BatchSize, total); ++i)
-                    batch.append(i);
+                batch.reserve(int(end - off));
+                for (size_t i = off; i < end; ++i)
+                    batch.append(scored[i].second);
                 QMetaObject::invokeMethod(
                     this, [this, gen, batch] { insertRowBatch(gen, batch); },
                     Qt::QueuedConnection);
             }
-            return;
-        }
-
-        const QString needle = filter.toLower();
-        std::vector<std::pair<int, int>> scored; // (score, index)
-        scored.reserve(size_t(total / 8 + 16));
-        for (int i = 0; i < total; ++i) {
-            if ((i & 0xFFF) == 0 && gen != m_generation.load())
-                return;
-            int s = 0;
-            if (fuzzyMatch(needle, (*snapshot)[size_t(i)].path, &s))
-                scored.emplace_back(s, i);
-        }
-        std::sort(scored.begin(), scored.end(),
-                  [](const auto &a, const auto &b) { return a.first > b.first; });
-
-        for (size_t off = 0; off < scored.size(); off += size_t(BatchSize)) {
-            if (gen != m_generation.load())
-                return;
-            const size_t end = qMin(off + size_t(BatchSize), scored.size());
-            QVector<int> batch;
-            batch.reserve(int(end - off));
-            for (size_t i = off; i < end; ++i)
-                batch.append(scored[i].second);
-            QMetaObject::invokeMethod(
-                this, [this, gen, batch] { insertRowBatch(gen, batch); },
-                Qt::QueuedConnection);
-        }
-    });
+        });
 }
 
 void FileIndexModel::openAt(int row)
 {
     const QString path = fullPathAt(row);
-    if (!path.isEmpty())
-        QProcess::startDetached(u"xdg-open"_s, {path});
+    if (path.isEmpty())
+        return;
+
+    // Terminal-required handlers (text editors like micro/nano are the common
+    // case) need a real terminal; xdg-open just runs them headless and they
+    // die with "open /dev/tty: no such device or address".
+    const QMimeDatabase mimeDb;
+    const QString mimeType =
+        mimeDb.mimeTypeForFile(path, QMimeDatabase::MatchDefault).name();
+    const QString desktopFile = defaultDesktopFile(mimeType);
+    const DesktopEntry entry =
+        desktopFile.isEmpty() ? DesktopEntry{} : readDesktopEntry(desktopFile);
+    if (verboseLogging()) {
+        qInfo() << "open:" << path << "mime" << mimeType << "desktop" << desktopFile
+                << "terminal" << entry.terminal << "exec" << entry.exec;
+    }
+
+    // If we resolved a desktop handler, prefer launching it directly so we
+    // can honor Terminal=true and log launch failures deterministically.
+    if (!desktopFile.isEmpty() && !entry.exec.trimmed().isEmpty()) {
+        const QStringList command = expandExec(entry.exec, path, desktopFile, entry);
+        if (verboseLogging())
+            qInfo() << "open: expanded command" << command;
+
+        if (entry.terminal) {
+            if (launchInTerminal(command))
+                return;
+            if (verboseLogging())
+                qInfo() << "open: terminal launch failed, falling back";
+        } else {
+            if (launchDetachedCommand(command))
+                return;
+            if (verboseLogging())
+                qInfo() << "open: desktop handler launch failed, falling back";
+        }
+    }
+
+    const QUrl url = QUrl::fromLocalFile(path);
+    if (verboseLogging())
+        qInfo() << "open: falling back to QDesktopServices for" << path;
+    if (!QDesktopServices::openUrl(url)) {
+        if (verboseLogging())
+            qInfo() << "open: QDesktopServices failed for" << path;
+        // Fallbacks in case the desktop integration is missing.
+        if (QProcess::startDetached(u"gio"_s, {u"open"_s, path})) {
+            if (verboseLogging())
+                qInfo() << "open: launched gio open" << path;
+            return;
+        }
+        if (verboseLogging())
+            qInfo() << "open: gio open failed, trying xdg-open" << path;
+        if (!QProcess::startDetached(u"xdg-open"_s, {path}) && verboseLogging())
+            qInfo() << "open: xdg-open failed for" << path;
+    }
 }
 
 void FileIndexModel::copyPathToClipboard(int row)

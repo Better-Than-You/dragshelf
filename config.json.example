@@ -1,0 +1,14 @@
+{
+    "auto_update": true,
+    "auto_update_interval_minutes": 60,
+    "transparency": {
+        "enabled": true,
+        "base": 0.85
+    },
+    "prefix": ":",
+    "files": "f",
+    "folder": "/",
+    "images": "i",
+    "videos": "v",
+    "documents": "d"
+}

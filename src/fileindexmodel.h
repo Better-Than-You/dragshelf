@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
+#include <QMap>
 #include <QQmlEngine>
 #include <QSet>
 #include <QString>
@@ -15,7 +16,10 @@ class QSaveFile;
 // Backing model for the file palette.
 //
 // Data flow:
-//   start()      -> load ~/.cache/fuzzel_file_idx (worker thread), or rebuild()
+//   start()      -> load ~/.cache/dragshelf/index (worker thread), or rebuild();
+//                   when auto-update is enabled and the cache is older than the
+//                   configured interval, spawn `dragshelf --rebuild-index` so
+//                   this window keeps using the current cache while it refreshes
 //   rebuild()    -> run `fd` async (QProcess), stream results into the model and
 //                   atomically rewrite the cache file
 //   setFilter()  -> fuzzy-score every entry on a worker thread against an
@@ -45,6 +49,7 @@ public:
         FullPathRole,                   // absolute path
         FileUrlRole,                    // file:/// URL for drag-and-drop
         FileNameRole,                   // last path component
+        IsDirRole,                      // lets QML pick folder/file glyphs
     };
     Q_ENUM(Roles)
 
@@ -62,9 +67,31 @@ public:
 
     // Load the cache if present, otherwise kick off a rebuild. Call once.
     Q_INVOKABLE void start();
+    // Rebuild the on-disk cache without a GUI. Used by the detached
+    // `dragshelf --rebuild-index` process that start() launches when the
+    // cache is stale. Returns true when the cache is fresh.
+    static bool rebuildCacheHeadless();
     // Set the search text; applied immediately when the index is ready,
-    // deferred otherwise.
+    // deferred otherwise. A leading prefix (":/", ":i", …) restricts the
+    // search to one category.
     Q_INVOKABLE void setFilter(const QString &text);
+    // Prefix helpers used by the QML search field (see config.json):
+    //   "none"    -> text is an ordinary query
+    //   "waiting" -> only the trigger was typed; a category prefix is next
+    //   "active"  -> a known category prefix is present
+    //   "invalid" -> trigger followed by an unknown prefix
+    Q_INVOKABLE QString prefixState(const QString &text) const;
+    // Text after the trigger/category prefix, trimmed for fuzzy matching.
+    Q_INVOKABLE QString prefixQuery(const QString &text) const;
+    // Category key for an active prefix, or an empty string.
+    Q_INVOKABLE QString prefixCategory(const QString &text) const;
+    // Trigger plus matched category prefix (":i"), or just the trigger while
+    // waiting; empty when the text has no prefix.
+    Q_INVOKABLE QString prefixToken(const QString &text) const;
+    // The configured trigger character (":" by default).
+    Q_INVOKABLE QString prefixTrigger() const { return m_prefixTrigger; }
+    // Human-readable ":/ folder · :i images …" hint built from the config.
+    Q_INVOKABLE QString prefixHints() const;
     // Drop the cache file and rebuild it with fd.
     Q_INVOKABLE void refresh();
     // Open the entry at the given model row with xdg-open.
@@ -85,7 +112,20 @@ private:
     struct Entry {
         QString path;    // absolute path
         QString display; // truncated display form
+        qint64 rankMs = 0; // mtime, shifted down for generated/noisy paths
+        bool isDir = false;
     };
+
+    // Build an Entry with the metadata used for the default "useful" order:
+    // newest user files first, generated/build/cache trees demoted.
+    static Entry makeEntry(const QString &path, const QString &home);
+    static bool entryLess(const Entry &a, const Entry &b);
+    static bool categoryMatches(const QString &category, const Entry &entry);
+
+    // Split "text" into the fuzzy query and the category selected by a prefix.
+    void parseFilterText(const QString &text, QString *query, QString *category) const;
+    // Category whose configured prefix starts "rest"; also returns the prefix.
+    QString categoryForPrefix(const QString &rest, QString *prefixOut) const;
 
     void loadFromCache();
     void rebuild();
@@ -106,7 +146,11 @@ private:
     std::vector<int> m_rows;                             // model row -> index into source
 
     QString m_filter;
+    QString m_category;
     QString m_appliedFilter;
+    QString m_appliedCategory;
+    QString m_prefixTrigger = QStringLiteral(":");
+    QMap<QString, QString> m_prefixCategories;
     bool m_filterApplied = false;
     bool m_ready = false;
     bool m_rebuilding = false;

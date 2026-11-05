@@ -33,11 +33,20 @@ Theme::Theme(QObject* parent)
 {
     loadScheme();
     loadShellConfig();
+    loadDragshelfConfig();
 
+    m_titleLarge *= m_fontScale;
+    m_titleMedium *= m_fontScale;
+    m_bodyMedium *= m_fontScale;
     m_bodySmall *= m_fontScale;
+    m_labelLarge *= m_fontScale;
+    m_labelMedium *= m_fontScale;
     m_labelSmall *= m_fontScale;
     m_monoSmall *= m_fontScale;
     m_monoMedium *= m_fontScale;
+    m_iconSmall *= m_fontScale;
+    m_iconMedium *= m_fontScale;
+    m_iconLarge *= m_fontScale;
 }
 
 QColor Theme::color(const QString& name, const QString& fallback) const
@@ -109,14 +118,51 @@ void Theme::loadShellConfig()
     const qreal spacingScale = scale("spacing");
 
     // Token base values match the shell plugin's defaults.
+    m_padExtraSmall = static_cast<int>(4 * paddingScale);
     m_padSmall = static_cast<int>(8 * paddingScale);
     m_padMedium = static_cast<int>(12 * paddingScale);
     m_padLarge = static_cast<int>(16 * paddingScale);
+    m_roundExtraSmall = static_cast<int>(4 * roundingScale);
     m_roundSmall = static_cast<int>(8 * roundingScale);
+    m_roundMedium = static_cast<int>(12 * roundingScale);
+    m_roundLarge = static_cast<int>(16 * roundingScale);
     m_roundExtraLarge = static_cast<int>(28 * roundingScale);
+    m_roundFull = static_cast<int>(9999 * roundingScale);
+    m_spacingExtraSmall = static_cast<int>(4 * spacingScale);
     m_spacingSmall = static_cast<int>(8 * spacingScale);
+    m_spacingMedium = static_cast<int>(12 * spacingScale);
+    m_spacingLarge = static_cast<int>(16 * spacingScale);
 
     const QJsonObject transparency = appearance.value(u"transparency"_s).toObject();
     m_transparencyEnabled = transparency.value(u"enabled"_s).toBool(false);
     m_transparencyBase = std::clamp(transparency.value(u"base"_s).toDouble(0.85), 0.0, 1.0);
+
+    const qreal animScale = appearance.value(u"anim"_s).toObject()
+                                .value(u"durations"_s).toObject()
+                                .value(u"scale"_s).toDouble(1);
+    m_animScale = std::clamp(animScale, 0.1, 3.0);
+}
+
+// DragShelf's own config.json can override the shell's transparency setting.
+// The schema mirrors appearance.transparency in the shell config:
+//   "transparency": { "enabled": true, "base": 0.85 }
+// `base` is the surface opacity (0 = invisible, 1 = fully opaque).
+void Theme::loadDragshelfConfig()
+{
+    const QString configHome = qEnvironmentVariable("XDG_CONFIG_HOME",
+        QDir::home().filePath(u".config"_s));
+    const QString data = readFile(configHome + u"/dragshelf/config.json"_s);
+    if (data.isEmpty())
+        return;
+
+    const QJsonValue value = QJsonDocument::fromJson(data.toUtf8())
+                                 .object()
+                                 .value(u"transparency"_s);
+    if (!value.isObject())
+        return;
+
+    const QJsonObject transparency = value.toObject();
+    m_transparencyEnabled = transparency.value(u"enabled"_s).toBool(m_transparencyEnabled);
+    m_transparencyBase = std::clamp(
+        transparency.value(u"base"_s).toDouble(m_transparencyBase), 0.0, 1.0);
 }

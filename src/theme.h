@@ -14,6 +14,7 @@
 // Sources (all optional):
 //   $XDG_STATE_HOME/caelestia/scheme.json   - generated scheme (Colours.qml watches this file)
 //   $XDG_CONFIG_HOME/caelestia/shell.json   - shell config (fonts, padding/rounding/spacing scales)
+//   $XDG_CONFIG_HOME/dragshelf/config.json  - DragShelf transparency override (enabled/base)
 //
 // When a source is missing or malformed the corresponding accessors fall back
 // to the same defaults the shell plugin ships (GoogleSansFlex/CaskaydiaCove,
@@ -30,27 +31,50 @@ class Theme : public QObject {
     Q_PROPERTY(bool light READ light CONSTANT FINAL)
     Q_PROPERTY(QString sansFamily READ sansFamily CONSTANT FINAL)
     Q_PROPERTY(QString monoFamily READ monoFamily CONSTANT FINAL)
+    Q_PROPERTY(QString iconFamily READ iconFamily CONSTANT FINAL)
 
-    // Point sizes mirroring Tokens.font styles (body.small, label.small,
-    // mono.small, mono.medium), already multiplied by appearance.fonts.scale.
+    // Point sizes mirroring Tokens.font styles (title.large, body.medium,
+    // label.small, mono.small, icon.medium...), already multiplied by
+    // appearance.fonts.scale.
+    Q_PROPERTY(qreal titleLarge READ titleLarge CONSTANT FINAL)
+    Q_PROPERTY(qreal titleMedium READ titleMedium CONSTANT FINAL)
+    Q_PROPERTY(qreal bodyMedium READ bodyMedium CONSTANT FINAL)
     Q_PROPERTY(qreal bodySmall READ bodySmall CONSTANT FINAL)
+    Q_PROPERTY(qreal labelLarge READ labelLarge CONSTANT FINAL)
+    Q_PROPERTY(qreal labelMedium READ labelMedium CONSTANT FINAL)
     Q_PROPERTY(qreal labelSmall READ labelSmall CONSTANT FINAL)
     Q_PROPERTY(qreal monoSmall READ monoSmall CONSTANT FINAL)
     Q_PROPERTY(qreal monoMedium READ monoMedium CONSTANT FINAL)
+    Q_PROPERTY(qreal iconSmall READ iconSmall CONSTANT FINAL)
+    Q_PROPERTY(qreal iconMedium READ iconMedium CONSTANT FINAL)
+    Q_PROPERTY(qreal iconLarge READ iconLarge CONSTANT FINAL)
 
     // Padding/rounding/spacing tokens (extraSmall=4, small=8, medium=12,
     // large=16; rounding.extraLarge=28) scaled by the matching shell scales.
+    Q_PROPERTY(int padExtraSmall READ padExtraSmall CONSTANT FINAL)
     Q_PROPERTY(int padSmall READ padSmall CONSTANT FINAL)
     Q_PROPERTY(int padMedium READ padMedium CONSTANT FINAL)
     Q_PROPERTY(int padLarge READ padLarge CONSTANT FINAL)
+    Q_PROPERTY(int roundExtraSmall READ roundExtraSmall CONSTANT FINAL)
     Q_PROPERTY(int roundSmall READ roundSmall CONSTANT FINAL)
+    Q_PROPERTY(int roundMedium READ roundMedium CONSTANT FINAL)
+    Q_PROPERTY(int roundLarge READ roundLarge CONSTANT FINAL)
     Q_PROPERTY(int roundExtraLarge READ roundExtraLarge CONSTANT FINAL)
+    Q_PROPERTY(int roundFull READ roundFull CONSTANT FINAL)
+    Q_PROPERTY(int spacingExtraSmall READ spacingExtraSmall CONSTANT FINAL)
     Q_PROPERTY(int spacingSmall READ spacingSmall CONSTANT FINAL)
+    Q_PROPERTY(int spacingMedium READ spacingMedium CONSTANT FINAL)
+    Q_PROPERTY(int spacingLarge READ spacingLarge CONSTANT FINAL)
 
-    // Layer-shell style transparency from appearance.transparency; disabled in
-    // most setups, in which case surfaces stay fully opaque.
+    // Surface opacity. `transparency` in DragShelf's config.json wins; when
+    // absent this mirrors the shell's appearance.transparency, and when both
+    // are missing surfaces stay fully opaque.
     Q_PROPERTY(bool transparencyEnabled READ transparencyEnabled CONSTANT FINAL)
     Q_PROPERTY(qreal transparencyBase READ transparencyBase CONSTANT FINAL)
+
+    // appearance.anim.durations.scale from the shell config; M3 motion
+    // durations are multiplied by this so animations match the desktop.
+    Q_PROPERTY(qreal animScale READ animScale CONSTANT FINAL)
 
 public:
     static Theme* create(QQmlEngine* engine, QJSEngine*);
@@ -60,18 +84,36 @@ public:
     [[nodiscard]] bool light() const { return m_light; }
     [[nodiscard]] QString sansFamily() const { return m_sansFamily; }
     [[nodiscard]] QString monoFamily() const { return m_monoFamily; }
+    [[nodiscard]] QString iconFamily() const { return m_iconFamily; }
+    [[nodiscard]] qreal titleLarge() const { return m_titleLarge; }
+    [[nodiscard]] qreal titleMedium() const { return m_titleMedium; }
+    [[nodiscard]] qreal bodyMedium() const { return m_bodyMedium; }
     [[nodiscard]] qreal bodySmall() const { return m_bodySmall; }
+    [[nodiscard]] qreal labelLarge() const { return m_labelLarge; }
+    [[nodiscard]] qreal labelMedium() const { return m_labelMedium; }
     [[nodiscard]] qreal labelSmall() const { return m_labelSmall; }
     [[nodiscard]] qreal monoSmall() const { return m_monoSmall; }
     [[nodiscard]] qreal monoMedium() const { return m_monoMedium; }
+    [[nodiscard]] qreal iconSmall() const { return m_iconSmall; }
+    [[nodiscard]] qreal iconMedium() const { return m_iconMedium; }
+    [[nodiscard]] qreal iconLarge() const { return m_iconLarge; }
+    [[nodiscard]] int padExtraSmall() const { return m_padExtraSmall; }
     [[nodiscard]] int padSmall() const { return m_padSmall; }
     [[nodiscard]] int padMedium() const { return m_padMedium; }
     [[nodiscard]] int padLarge() const { return m_padLarge; }
+    [[nodiscard]] int roundExtraSmall() const { return m_roundExtraSmall; }
     [[nodiscard]] int roundSmall() const { return m_roundSmall; }
+    [[nodiscard]] int roundMedium() const { return m_roundMedium; }
+    [[nodiscard]] int roundLarge() const { return m_roundLarge; }
     [[nodiscard]] int roundExtraLarge() const { return m_roundExtraLarge; }
+    [[nodiscard]] int roundFull() const { return m_roundFull; }
+    [[nodiscard]] int spacingExtraSmall() const { return m_spacingExtraSmall; }
     [[nodiscard]] int spacingSmall() const { return m_spacingSmall; }
+    [[nodiscard]] int spacingMedium() const { return m_spacingMedium; }
+    [[nodiscard]] int spacingLarge() const { return m_spacingLarge; }
     [[nodiscard]] bool transparencyEnabled() const { return m_transparencyEnabled; }
     [[nodiscard]] qreal transparencyBase() const { return m_transparencyBase; }
+    [[nodiscard]] qreal animScale() const { return m_animScale; }
 
     // Scheme colour by M3 role name ("surfaceContainerHigh", "onSurface",
     // "secondaryContainer"...). Falls back when unset; fallback strings use
@@ -83,26 +125,45 @@ private:
 
     void loadScheme();
     void loadShellConfig();
+    void loadDragshelfConfig();
 
     static QString readFile(const QString& path);
 
     bool m_shellAvailable = false;
     bool m_light = false;
-    QString m_sansFamily = QStringLiteral("GoogleSansFlex");
+    QString m_sansFamily = QStringLiteral("Google Sans Flex");
     QString m_monoFamily = QStringLiteral("CaskaydiaCove NF");
+    QString m_iconFamily = QStringLiteral("Material Symbols Rounded");
     qreal m_fontScale = 1;
+    qreal m_titleLarge = 22;
+    qreal m_titleMedium = 16;
+    qreal m_bodyMedium = 14;
     qreal m_bodySmall = 12;
+    qreal m_labelLarge = 14;
+    qreal m_labelMedium = 12;
     qreal m_labelSmall = 11;
     qreal m_monoSmall = 12;
     qreal m_monoMedium = 14;
+    qreal m_iconSmall = 18;
+    qreal m_iconMedium = 24;
+    qreal m_iconLarge = 32;
+    int m_padExtraSmall = 4;
     int m_padSmall = 8;
     int m_padMedium = 12;
     int m_padLarge = 16;
+    int m_roundExtraSmall = 4;
     int m_roundSmall = 8;
+    int m_roundMedium = 12;
+    int m_roundLarge = 16;
     int m_roundExtraLarge = 28;
+    int m_roundFull = 9999;
+    int m_spacingExtraSmall = 4;
     int m_spacingSmall = 8;
+    int m_spacingMedium = 12;
+    int m_spacingLarge = 16;
     bool m_transparencyEnabled = false;
     qreal m_transparencyBase = 0.85;
+    qreal m_animScale = 1;
     QVariantMap m_colours;
 
     static Theme* s_instance;
