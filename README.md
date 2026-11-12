@@ -164,7 +164,9 @@ The Wayland app_id is `dragshelf`; use that in floating/pinned window rules.
 
 The folder icon on the right edge of every row opens the same location with a
 click: files reveal their parent directory, directories open themselves. The
-palette closes after launching the file manager.
+file manager is resolved from the `inode/directory` default via `xdg-mime`
+(falling back to `gio open`/`xdg-open`), and the palette closes after launching
+it.
 
 ## Command line
 

@@ -99,7 +99,10 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   drag `MouseArea` so it stacks above it and takes clicks without starting a
   drag. Shift+Enter does the same for the current row via
   `FileIndexModel::openContainingFolderAt()`: directories open themselves,
-  files open their parent directory, then the palette quits.
+  files open their parent directory, then the palette quits. Reveal resolves
+  `inode/directory` through `xdg-mime` and launches the `.desktop` `Exec`
+  itself; `QDesktopServices::openUrl` can report success on portal-enabled
+  desktops without a file manager ever appearing.
 
 ## Window lifecycle
 

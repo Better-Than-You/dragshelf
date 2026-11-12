@@ -480,8 +480,6 @@ QString defaultDesktopFile(const QString &mimeType)
     if (mimeType.isEmpty())
         return {};
 
-    qInfo() << "defaultDesktopFile mimeType:" << mimeType;
-
     QProcess proc;
     proc.start(u"xdg-mime"_s, {u"query"_s, u"default"_s, mimeType});
     if (!proc.waitForFinished(1500) || proc.exitStatus() != QProcess::NormalExit
@@ -489,7 +487,6 @@ QString defaultDesktopFile(const QString &mimeType)
         return {};
     }
     const QString id = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
-    qInfo() << "defaultDesktopFile id:" << id;
     if (id.isEmpty())
         return {};
 
@@ -1329,12 +1326,27 @@ void FileIndexModel::openContainingFolderAt(int row)
     if (verboseLogging())
         qInfo() << "reveal:" << entry->path << "->" << target;
 
-    const QUrl url = QUrl::fromLocalFile(target);
-    if (QDesktopServices::openUrl(url))
-        return;
+    // Resolve the file manager through xdg-mime and launch it ourselves
+    // instead of using QDesktopServices: with xdg-desktop-portal enabled,
+    // openUrl() reports success once the async OpenURI request is submitted,
+    // even when no handler appears. Going through the .desktop Exec also lets
+    // us log launch failures deterministically.
+    const QString desktopFile = defaultDesktopFile(u"inode/directory"_s);
+    if (!desktopFile.isEmpty()) {
+        const DesktopEntry entry = readDesktopEntry(desktopFile);
+        if (!entry.exec.trimmed().isEmpty()) {
+            const QStringList command = expandExec(entry.exec, target, desktopFile, entry);
+            if (verboseLogging())
+                qInfo() << "reveal: handler" << desktopFile << "command" << command;
+            if (entry.terminal ? launchInTerminal(command) : launchDetachedCommand(command))
+                return;
+            if (verboseLogging())
+                qInfo() << "reveal: handler launch failed, falling back";
+        }
+    }
 
     if (verboseLogging())
-        qInfo() << "reveal: QDesktopServices failed, trying gio open";
+        qInfo() << "reveal: no usable xdg-mime handler, trying gio open";
     if (QProcess::startDetached(u"gio"_s, {u"open"_s, target}))
         return;
 
