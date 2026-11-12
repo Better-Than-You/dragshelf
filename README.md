@@ -110,8 +110,9 @@ A ready-to-copy template lives in [`config.json.example`](config.json.example).
   and a category chip (icon + name) at the start of the field shows the active
   filter. Inside a filter, Escape removes the chip but keeps the query and
   returns to a normal search; a second Escape closes the palette. Backspace on
-  an empty filtered query goes back to `:` and waits for a prefix. Typing an
-  unknown prefix (`:x`) clears the whole field.
+  an empty filtered query closes the filter (the chip disappears and the
+  unfiltered list returns). Typing an unknown prefix (`:x`) clears the whole
+  field.
 
 A refresh never blocks the current palette: DragShelf loads the existing cache
 immediately and spawns a headless `dragshelf --rebuild-index` process. The next
@@ -140,9 +141,10 @@ hl.bind(
 
 Only one palette runs at a time: launching DragShelf while it is already open
 raises the existing window (best-effort under Wayland) and exits. It quits on
-Escape (after clearing an active prefix filter, if any), after opening a file,
-or after a drag completes — deliberately *not* on focus loss, which
-`input.follow_mouse = 1` setups would trigger on every stray hover.
+Escape (after clearing an active prefix filter, if any), after opening a file
+or revealing its location, or after a drag completes — deliberately *not* on
+focus loss, which `input.follow_mouse = 1` setups would trigger on every stray
+hover.
 
 The Wayland app_id is `dragshelf`; use that in floating/pinned window rules.
 
@@ -154,10 +156,15 @@ The Wayland app_id is `dragshelf`; use that in floating/pinned window rules.
 | `:…`        | category prefix (see config)    |
 | Up / Down   | move selection                  |
 | Enter       | open selected file (`xdg-open`) |
+| Shift+Enter | open containing folder          |
 | Ctrl+Alt+C  | copy absolute path              |
 | Ctrl+R      | drop cache and rebuild index    |
 | Escape      | clear filter, then quit         |
 | mouse drag  | native drag-and-drop of the row |
+
+The folder icon on the right edge of every row opens the same location with a
+click: files reveal their parent directory, directories open themselves. The
+palette closes after launching the file manager.
 
 ## Command line
 

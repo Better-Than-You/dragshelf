@@ -1314,6 +1314,36 @@ void FileIndexModel::openAt(int row)
     }
 }
 
+void FileIndexModel::openContainingFolderAt(int row)
+{
+    const Entry *entry = entryPtr(row);
+    if (!entry)
+        return;
+
+    // A directory is its own location; a file reveals the directory holding it.
+    const QString target =
+        entry->isDir ? entry->path : QFileInfo(entry->path).absolutePath();
+    if (target.isEmpty())
+        return;
+
+    if (verboseLogging())
+        qInfo() << "reveal:" << entry->path << "->" << target;
+
+    const QUrl url = QUrl::fromLocalFile(target);
+    if (QDesktopServices::openUrl(url))
+        return;
+
+    if (verboseLogging())
+        qInfo() << "reveal: QDesktopServices failed, trying gio open";
+    if (QProcess::startDetached(u"gio"_s, {u"open"_s, target}))
+        return;
+
+    if (verboseLogging())
+        qInfo() << "reveal: gio open failed, trying xdg-open";
+    if (!QProcess::startDetached(u"xdg-open"_s, {target}) && verboseLogging())
+        qInfo() << "reveal: xdg-open failed for" << target;
+}
+
 void FileIndexModel::copyPathToClipboard(int row)
 {
     const QString path = fullPathAt(row);

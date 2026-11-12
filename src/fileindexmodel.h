@@ -96,6 +96,9 @@ public:
     Q_INVOKABLE void refresh();
     // Open the entry at the given model row with xdg-open.
     Q_INVOKABLE void openAt(int row);
+    // Open the entry's containing directory in the default file manager
+    // (a directory entry opens itself).
+    Q_INVOKABLE void openContainingFolderAt(int row);
     // Copy the absolute path of the entry at the given row to the clipboard.
     Q_INVOKABLE void copyPathToClipboard(int row);
     Q_INVOKABLE QString fullPathAt(int row) const;

@@ -51,8 +51,11 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 - The field shows only the query once a filter is active: `Main.qml` keeps the
   hidden token in `activePrefixToken` and `qml/components/SearchField.qml`
   renders a category chip (`filterLabel`/`filterIcon`) in place of the search
-  icon. Backspace on an empty filtered query steps back to the waiting `:`
-  state. Keep the hidden token and the field text separate when changing this.
+  icon. Backspace on an empty filtered query closes the filter (clears the
+  chip and shows the unfiltered list). Handle it in the field's
+  `Keys.onPressed`: a focused TextField accepts ShortcutOverride for
+  Backspace, so a window-level `Shortcut { sequence: "Backspace" }` never
+  fires. Keep the hidden token and the field text separate when changing this.
 - Config creation: `ensureConfigFiles()` runs at startup and writes defaults
   if missing. `excluded_dirs.txt` is seeded from the old caelestia/legacy
   locations so existing exclude rules survive; `config.json` holds
@@ -92,6 +95,11 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   `onDragFinished`.
 - The palette closes once a drag started — on `onDragFinished` or the dragged
   row's mouse release, whichever lands first.
+- Each row's reveal button (`folder_open`, right side) is declared *after* the
+  drag `MouseArea` so it stacks above it and takes clicks without starting a
+  drag. Shift+Enter does the same for the current row via
+  `FileIndexModel::openContainingFolderAt()`: directories open themselves,
+  files open their parent directory, then the palette quits.
 
 ## Window lifecycle
 

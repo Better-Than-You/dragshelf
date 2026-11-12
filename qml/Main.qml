@@ -151,14 +151,26 @@ ApplicationWindow {
         return false;
     }
 
-    // Backspace on an empty filtered query steps back to ":" and waits for a
-    // new category prefix instead of doing nothing.
-    function returnToPrefixWaiting() {
+    // Backspace on an empty filtered query closes the filter entirely and
+    // returns to the unfiltered list, so the chip cannot get stuck on screen.
+    function closePrefixFilter() {
         resetPrefixState();
-        prefixWaiting = true;
-        field.text = index.prefixTrigger();
+        field.text = "";
         field.forceActiveFocus();
-        searchDelay.restart();
+        applyFilterText();
+    }
+
+    // Reveal the row's location in the file manager, then dismiss the palette
+    // (it is always-on-top, so it would otherwise cover the file manager).
+    function revealIndex(i) {
+        if (i < 0 || i >= list.count)
+            return;
+        index.openContainingFolderAt(i);
+        Qt.quit();
+    }
+
+    function revealCurrent() {
+        revealIndex(list.currentIndex);
     }
 
     width: 780
@@ -193,11 +205,12 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        // Only grabs Backspace when the filtered query is empty; otherwise the
-        // TextField deletes characters normally.
-        sequence: "Backspace"
-        enabled: root.prefixActive && field.text.length === 0
-        onActivated: root.returnToPrefixWaiting()
+        // Shift+Enter reveals the selected entry's location in the file
+        // manager instead of opening the file itself. Backspace is handled by
+        // the field itself (see SearchField usage): a focused TextField
+        // consumes ShortcutOverride for Backspace.
+        sequences: ["Shift+Return", "Shift+Enter"]
+        onActivated: root.revealCurrent()
     }
     Shortcut {
         sequence: "Ctrl+Alt+C"
@@ -236,6 +249,17 @@ ApplicationWindow {
                 onTextChanged: root.handleTextChanged()
                 onAccepted: root.activateCurrent()
 
+                // Field-level handling, not a window Shortcut: a focused
+                // TextField accepts ShortcutOverride for Backspace, so a
+                // `Shortcut { sequence: "Backspace" }` never activates here.
+                Keys.onPressed: (event) => {
+                    if (event.key === Qt.Key_Backspace && root.prefixActive
+                        && field.text.length === 0) {
+                        root.closePrefixFilter();
+                        event.accepted = true;
+                        return;
+                    }
+                }
                 Keys.onUpPressed: (event) => {
                     root.moveSelection(-1);
                     event.accepted = true;
@@ -351,7 +375,8 @@ ApplicationWindow {
                             RowLayout {
                                 anchors.fill: parent
                                 anchors.leftMargin: M3.padMedium
-                                anchors.rightMargin: M3.padMedium
+                                // Reserve room for the reveal button on the right.
+                                anchors.rightMargin: M3.padSmall + 36 + M3.spaceSmall
                                 spacing: M3.spaceMedium
 
                                 MaterialIcon {
@@ -459,6 +484,64 @@ ApplicationWindow {
                                 }
                             }
 
+                            // Reveal-in-file-manager action. Declared after the
+                            // drag MouseArea so it sits above it (later
+                            // siblings are raised) and takes clicks without
+                            // starting a drag.
+                            Item {
+                                id: revealButton
+
+                                z: 2
+                                width: 36
+                                height: 36
+                                anchors.right: parent.right
+                                anchors.rightMargin: M3.padSmall
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Open containing folder"
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: M3.shapeFull
+                                    color: del.ListView.isCurrentItem
+                                        ? M3.secondaryContainerText
+                                        : M3.surfaceText
+                                    opacity: revealMouse.containsMouse ? 0.10 : 0.0
+
+                                    Behavior on opacity {
+                                        NumberAnimation {
+                                            duration: M3.durationFastEffects
+                                            easing.type: Easing.BezierSpline
+                                            easing.bezierCurve: M3.animDefaultEffects
+                                        }
+                                    }
+                                }
+
+                                MaterialIcon {
+                                    anchors.centerIn: parent
+                                    icon: "folder_open"
+                                    font: M3.iconSmall
+                                    color: del.ListView.isCurrentItem
+                                        ? M3.secondaryContainerText
+                                        : M3.surfaceTextVariant
+                                }
+
+                                MouseArea {
+                                    id: revealMouse
+
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.revealIndex(del.index)
+                                }
+
+                                ToolTip.visible: revealMouse.containsMouse
+                                ToolTip.delay: 500
+                                ToolTip.text: "Open location (Shift+Enter)"
+                            }
+
                             // Native drag-and-drop: Automatic mode starts the
                             // system DnD session once movement passes the
                             // platform threshold, offering file:/// plus a
@@ -530,6 +613,7 @@ ApplicationWindow {
                 spacing: M3.spaceSmall
 
                 KeyCap { label: "↵ open" }
+                KeyCap { label: "shift+↵ location" }
                 KeyCap { label: "ctrl+alt+c copy" }
                 KeyCap { label: "ctrl+r rebuild" }
                 KeyCap { label: ": filter" }
