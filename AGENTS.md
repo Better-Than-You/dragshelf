@@ -212,3 +212,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   ligature rules, so `MaterialIcon` maps icon names ("search", "folder",
   "description", …) to their private-use codepoints; unknown names fall
   through as literal text.
+- List/footer UI (selection colour, sliding pill, animated scroll, key-cap
+  hints) is documented in `docs/ui-design.md`. Selected rows must keep
+  `surfaceText` colours (fill is `M3.selectionFill`); never colour text with
+  `*ContainerText` on a light fill.

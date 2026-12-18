@@ -40,6 +40,9 @@ QtObject {
     readonly property color shadow: role("shadow", "#000000", "#000000")
     readonly property color scrim: role("scrim", "#000000", "#000000")
     readonly property color surfaceTint: role("surfaceTint", "#b6c6ee", "#4f5f81")
+    // Selected-row fill: a tint of the accent over the surface, so text keeps
+    // the normal surfaceText colour in every theme (never flips light/dark).
+    readonly property color selectionFill: Qt.tint(surface, Qt.alpha(primary, 0.22))
     readonly property color primary: role("primary", "#b6c6ee", "#4f5f81")
     readonly property color primaryText: role("onPrimary", "#273858", "#ffffff")
     readonly property color primaryContainer: role("primaryContainer", "#425274", "#d9e3ff")

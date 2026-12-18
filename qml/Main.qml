@@ -37,7 +37,17 @@ ApplicationWindow {
         if (!n)
             return;
         list.currentIndex = (((list.currentIndex + delta) % n) + n) % n;
-        list.positionViewAtIndex(list.currentIndex, ListView.Contain);
+        const step = 56 + list.spacing;
+        const top = list.currentIndex * step;
+        let target = list.contentY;
+        if (top < target)
+            target = top;
+        else if (top + 56 > target + list.height)
+            target = top + 56 - list.height;
+        target = Math.max(0, Math.min(target, list.contentHeight - list.height));
+        scrollAnim.stop();
+        scrollAnim.to = target;
+        scrollAnim.start();
     }
 
     function activateIndex(i) {
@@ -331,6 +341,33 @@ ApplicationWindow {
                     boundsBehavior: Flickable.StopAtBounds
                     currentIndex: -1
 
+                    NumberAnimation {
+                        id: scrollAnim
+                        target: list
+                        property: "contentY"
+                        duration: M3.durationFastEffects
+                        easing.type: Easing.OutCubic
+                    }
+
+                    // One selection pill that slides to the current row
+                    // (ease-out) instead of each row fading in/out.
+                    highlightFollowsCurrentItem: false
+                    highlight: Rectangle {
+                        width: list.width
+                        height: 56
+                        radius: M3.shapeMedium
+                        color: M3.selectionFill
+                        visible: list.currentItem !== null
+                        y: Math.max(0, list.currentIndex) * (56 + list.spacing)
+
+                        Behavior on y {
+                            NumberAnimation {
+                                duration: M3.durationFastEffects
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+
                     onCountChanged: currentIndex = count ? Math.min(Math.max(currentIndex, 0), count - 1) : -1
 
                     ScrollBar.vertical: ScrollBar {
@@ -365,7 +402,7 @@ ApplicationWindow {
                         StyledRect {
                             anchors.fill: parent
                             radius: M3.shapeMedium
-                            color: del.ListView.isCurrentItem ? M3.secondaryContainer
+                            color: del.ListView.isCurrentItem ? "transparent"
                                 : ma.containsMouse ? M3.surfaceRaisedHigh
                                 : "transparent"
                         }
@@ -394,12 +431,8 @@ ApplicationWindow {
                                     Layout.preferredWidth: 36
                                     Layout.preferredHeight: 36
                                     radius: M3.shapeSmall
-                                    // Pastel tones wash out on the filled
-                                    // current row; follow its text colour there.
-                                    readonly property color tone: del.ListView.isCurrentItem
-                                        ? M3.secondaryContainerText
-                                        : M3.kindColor(del.kind)
-                                    color: Qt.alpha(tone, del.ListView.isCurrentItem ? 0.12 : 0.16)
+                                    readonly property color tone: M3.kindColor(del.kind)
+                                    color: Qt.alpha(tone, 0.16)
 
                                     MaterialIcon {
                                         anchors.centerIn: parent
@@ -419,14 +452,10 @@ ApplicationWindow {
                                     // the bold but drop the accent colour.
                                     Text {
                                         Layout.fillWidth: true
-                                        text: del.ListView.isCurrentItem
-                                            ? del.nameMarkup.replace(/<\/?font[^>]*>/g, "")
-                                            : del.nameMarkup
+                                        text: del.nameMarkup
                                         textFormat: Text.StyledText
                                         font: M3.bodyLarge
-                                        color: del.ListView.isCurrentItem
-                                            ? M3.secondaryContainerText
-                                            : M3.surfaceText
+                                        color: M3.surfaceText
                                         elide: Text.ElideRight
                                         renderType: Text.NativeRendering
                                     }
@@ -437,7 +466,7 @@ ApplicationWindow {
                                         text: del.parentPath
                                         font: M3.labelSmall
                                         color: del.ListView.isCurrentItem
-                                            ? Qt.alpha(M3.secondaryContainerText, 0.75)
+                                            ? Qt.alpha(M3.surfaceText, 0.75)
                                             : M3.surfaceTextVariant
                                         elide: Text.ElideMiddle
                                         renderType: Text.NativeRendering
@@ -453,9 +482,7 @@ ApplicationWindow {
                                         Layout.alignment: Qt.AlignRight
                                         text: del.age
                                         font: M3.labelMedium
-                                        color: del.ListView.isCurrentItem
-                                            ? M3.secondaryContainerText
-                                            : M3.surfaceTextVariant
+                                        color: M3.surfaceTextVariant
                                         renderType: Text.NativeRendering
                                     }
 
@@ -465,7 +492,7 @@ ApplicationWindow {
                                         text: del.sizeText
                                         font: M3.labelSmall
                                         color: del.ListView.isCurrentItem
-                                            ? Qt.alpha(M3.secondaryContainerText, 0.75)
+                                            ? Qt.alpha(M3.surfaceText, 0.75)
                                             : Qt.alpha(M3.surfaceTextVariant, 0.8)
                                         renderType: Text.NativeRendering
                                     }
@@ -528,9 +555,7 @@ ApplicationWindow {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: M3.shapeFull
-                                    color: del.ListView.isCurrentItem
-                                        ? M3.secondaryContainerText
-                                        : M3.surfaceText
+                                    color: M3.surfaceText
                                     opacity: revealMouse.containsMouse ? 0.10 : 0.0
 
                                     Behavior on opacity {
@@ -546,9 +571,7 @@ ApplicationWindow {
                                     anchors.centerIn: parent
                                     icon: "folder_open"
                                     font: M3.iconSmall
-                                    color: del.ListView.isCurrentItem
-                                        ? M3.secondaryContainerText
-                                        : M3.surfaceTextVariant
+                                    color: M3.surfaceTextVariant
                                 }
 
                                 MouseArea {
@@ -634,17 +657,18 @@ ApplicationWindow {
             // --- Shortcut hints ---
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
-                spacing: M3.spaceSmall
+                spacing: M3.spaceMedium
 
-                KeyCap { label: "↵ open" }
-                KeyCap { label: "shift+↵ location" }
-                KeyCap { label: "ctrl+alt+c copy" }
-                KeyCap { label: "ctrl+r rebuild" }
-                KeyCap { label: ": filter" }
+                KeyCap { keys: ["enter"]; label: "open" }
+                KeyCap { keys: ["shift", "enter"]; label: "location" }
+                KeyCap { keys: ["ctrl", "alt", "c"]; label: "copy" }
+                KeyCap { keys: ["ctrl", "r"]; label: "rebuild" }
+                KeyCap { keys: [":"]; label: "filter" }
                 KeyCap {
+                    keys: ["esc"]
                     label: root.prefixActive || root.prefixWaiting
-                        ? "esc clear filter"
-                        : "esc quit"
+                        ? "clear filter"
+                        : "quit"
                 }
             }
 

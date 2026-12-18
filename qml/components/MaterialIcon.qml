@@ -81,7 +81,11 @@ Text {
         "play_circle": "\ue1c4",
         "music_note": "\ue405",
         "audiotrack": "\ue3a1",
-        "library_music": "\ue030"
+        "library_music": "\ue030",
+
+        // Keyboard keys (footer hints)
+        "key_enter": "\ue31b",
+        "key_shift": "\ue5d8"
     })
 
     text: glyphs[icon] !== undefined ? glyphs[icon] : glyphs["file"]
