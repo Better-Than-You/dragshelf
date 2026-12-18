@@ -32,8 +32,23 @@ namespace {
 constexpr int BatchSize = 2048;
 constexpr int DefaultAutoUpdateIntervalMinutes = 60;
 
+// DRAGSHELF_HOME points the index, config and cache at another directory
+// (demo recordings) without changing HOME for the apps DragShelf launches.
+QString demoHome()
+{
+    return qEnvironmentVariable("DRAGSHELF_HOME");
+}
+
+QString indexRoot()
+{
+    const QString demo = demoHome();
+    return demo.isEmpty() ? QDir::homePath() : demo;
+}
+
 QString configHome()
 {
+    if (!demoHome().isEmpty())
+        return demoHome() + u"/.config"_s;
     return qEnvironmentVariable("XDG_CONFIG_HOME", QDir::homePath() + u"/.config"_s);
 }
 
@@ -44,6 +59,8 @@ bool verboseLogging()
 
 QString cacheHome()
 {
+    if (!demoHome().isEmpty())
+        return demoHome() + u"/.cache"_s;
     return qEnvironmentVariable("XDG_CACHE_HOME", QDir::homePath() + u"/.cache"_s);
 }
 
@@ -69,7 +86,7 @@ QString cacheFilePath()
 
 QString legacyCacheFilePath()
 {
-    return QDir::homePath() + u"/.cache/fuzzel_file_idx"_s;
+    return indexRoot() + u"/.cache/fuzzel_file_idx"_s;
 }
 
 // Category prefixes are configurable but these defaults mean a config written
@@ -1019,7 +1036,7 @@ QVariant FileIndexModel::data(const QModelIndex &index, int role) const
         while (p.size() > 1 && p.endsWith(u'/'))
             p.chop(1);
         p = p.left(qMax<qsizetype>(p.lastIndexOf(u'/'), 1));
-        const QString home = QDir::homePath();
+        const QString home = indexRoot();
         if (p.startsWith(home) && (p.size() == home.size() || p.at(home.size()) == u'/'))
             return QString(u"~"_s + p.mid(home.size()));
         return p.toString();
@@ -1103,7 +1120,7 @@ bool FileIndexModel::rebuildCacheHeadless()
     QStringList args;
     for (const QString &pattern : parseExcludePatterns())
         args << u"--exclude"_s << pattern;
-    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << QDir::homePath();
+    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << indexRoot();
 
     QProcess proc;
     proc.setProgram(fd);
@@ -1171,7 +1188,7 @@ void FileIndexModel::loadFromCache()
             return;
         }
 
-        const QString home = QDir::homePath();
+        const QString home = indexRoot();
         QSet<QString> seen;
         std::vector<Entry> staged;
         staged.reserve(1u << 16);
@@ -1243,7 +1260,7 @@ void FileIndexModel::rebuild()
     const QStringList excludes = parseExcludePatterns();
     for (const QString &pattern : excludes)
         args << u"--exclude"_s << pattern;
-    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << QDir::homePath();
+    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << indexRoot();
 
     m_fdProc = new QProcess(this);
     m_fdProc->setProgram(fd);
@@ -1317,7 +1334,7 @@ void FileIndexModel::consumeFdLine(QByteArray raw)
     m_seen->insert(path);
     if (m_cacheWriter)
         m_cacheWriter->write(raw + '\n');
-    m_batchBuf.append(makeEntry(path, QDir::homePath()));
+    m_batchBuf.append(makeEntry(path, indexRoot()));
     if (m_batchBuf.size() >= BatchSize)
         flushBatchBuffer();
 }
@@ -1438,7 +1455,7 @@ void FileIndexModel::applyFilter()
             QElapsedTimer timer;
             timer.start();
             const QString needle = filter.toLower();
-            const QString home = QDir::homePath();
+            const QString home = indexRoot();
             std::vector<std::pair<int, int>> scored; // (score, index)
             scored.reserve(size_t(total / 8 + 16));
             for (int i = 0; i < total; ++i) {

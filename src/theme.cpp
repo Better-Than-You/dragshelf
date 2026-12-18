@@ -73,6 +73,14 @@ static QString configHome()
     return qEnvironmentVariable("XDG_CONFIG_HOME", QDir::home().filePath(u".config"_s));
 }
 
+// DragShelf's own config dir; DRAGSHELF_HOME (demo sandbox) relocates it,
+// shell schemes and the niri frame still come from the real config.
+static QString dragshelfConfigDir()
+{
+    const QString demo = qEnvironmentVariable("DRAGSHELF_HOME");
+    return (demo.isEmpty() ? configHome() : demo + u"/.config"_s) + u"/dragshelf"_s;
+}
+
 // Accepts caelestia ({"mode","colours":{camelCase: "rrggbb"}}) and DMS
 // ({"mode","colors":{"dark"|"light":{snake_case: "#rrggbb"}}}) shapes and
 // normalises keys to camelCase and values to bare hex.
@@ -117,7 +125,7 @@ void Theme::loadScheme(const QString& theme)
         return;
 
     if (theme != u"auto") {
-        if (loadColourFile(configHome() + u"/dragshelf/themes/"_s + theme + u".json"_s)
+        if (loadColourFile(dragshelfConfigDir() + u"/themes/"_s + theme + u".json"_s)
             || loadColourFile(u":/DragShelf/themes/"_s + theme + u".json"_s))
             m_source = u"palette:"_s + theme;
         else
@@ -219,7 +227,7 @@ void Theme::loadCompositorFrame()
 // Returns the "theme" value ("auto" when unset).
 QString Theme::loadDragshelfConfig()
 {
-    const QString data = readFile(configHome() + u"/dragshelf/config.json"_s);
+    const QString data = readFile(dragshelfConfigDir() + u"/config.json"_s);
     const QJsonObject obj = QJsonDocument::fromJson(data.toUtf8()).object();
     const QString theme = obj.value(u"theme"_s).toString(u"auto"_s).trimmed();
 

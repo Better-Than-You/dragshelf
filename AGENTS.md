@@ -103,6 +103,14 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   uses a `QLockFile` to coalesce overlapping launches and writes via
   `QSaveFile`. The user sees the fresh index on the next launch.
 - `dragshelf --rebuild-index` is also safe to call manually or from a timer.
+- `DRAGSHELF_HOME` (demo recordings) replaces `QDir::homePath()` as the index
+  root and `~` for display (`indexRoot()`), and moves the dragshelf config
+  and cache under it, ignoring `XDG_*`. Shell schemes, the niri frame and
+  launched apps keep the real home. `demo/setup.py` builds a sandbox:
+  showcase files with recent mtimes, sparse filler with old ones. Every
+  folder gets an old mtime too, or new folders would outrank the files.
+  `demo/demo-mode` puts a wrapper in `~/.local/bin`, which comes before
+  `/usr/local/bin` in niri's PATH.
 - QML type registration needs `target_include_directories(... PRIVATE src)`
   because the generated registrar includes `<fileindexmodel.h>`.
 

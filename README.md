@@ -202,6 +202,18 @@ dragshelf --verbose        # log DnD, theme and timing info to stderr
 dragshelf --rebuild-index  # rebuild the cache without a window (safe from a timer)
 ```
 
+### Demo sandbox
+
+To record a demo without showing your own files, set `DRAGSHELF_HOME`. DragShelf
+then indexes that folder and keeps its config and cache inside it. The apps it
+opens still use your real home.
+
+```sh
+demo/setup.py              # fake home (~23k entries) in /home/you or ~/dragshelf-demo
+demo/demo-mode on          # Alt+Space now opens the sandbox (wrapper in ~/.local/bin)
+demo/demo-mode off         # back to your real files
+```
+
 ## Configuration
 
 Everything lives in `~/.config/dragshelf/` (or `$XDG_CONFIG_HOME/dragshelf/`).
