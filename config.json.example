@@ -5,6 +5,7 @@
         "enabled": true,
         "base": 0.85
     },
+    "theme": "auto",
     "prefix": ":",
     "files": "f",
     "folder": "/",

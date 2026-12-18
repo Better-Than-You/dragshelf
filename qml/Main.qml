@@ -181,9 +181,7 @@ ApplicationWindow {
     title: "DragShelf"
 
     Component.onCompleted: {
-        dbg(Theme.shellAvailable
-            ? "theme: shell scheme active, M3 roles applied"
-            : "theme: shell scheme not found, using M3 fallbacks");
+        dbg("theme: source " + Theme.source);
         dbg(M3.surfaceOpacity < 1
             ? "theme: surface opacity " + M3.surfaceOpacity.toFixed(2)
             : "theme: surfaces opaque");

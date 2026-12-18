@@ -7,12 +7,15 @@
 #include <QQmlEngine>
 #include <qqmlintegration.h>
 
-// Discovers the caelestia shell's wallpaper-generated Material 3 scheme and
+// Discovers the desktop shell's wallpaper-generated Material 3 scheme and
 // appearance settings at startup so this palette renders with the same
 // colours/fonts/padding conventions as the shell around it.
 //
 // Sources (all optional):
-//   $XDG_STATE_HOME/caelestia/scheme.json   - generated scheme (Colours.qml watches this file)
+//   config.json "theme"                     - "auto" (default), "default", or a palette name
+//                                             (dragshelf/themes/<name>.json, then bundled)
+//   $XDG_CACHE_HOME/dms/dms-colors.json     - DMS scheme (tried first on niri)
+//   $XDG_STATE_HOME/caelestia/scheme.json   - caelestia scheme
 //   $XDG_CONFIG_HOME/caelestia/shell.json   - shell config (fonts, padding/rounding/spacing scales)
 //   $XDG_CONFIG_HOME/dragshelf/config.json  - DragShelf transparency override (enabled/base)
 //
@@ -25,9 +28,9 @@ class Theme : public QObject {
     QML_ELEMENT
     QML_SINGLETON
 
-    // True when scheme.json was found and parsed; false means the palette is
-    // running without the shell and QML should rely on its own fallbacks.
-    Q_PROPERTY(bool shellAvailable READ shellAvailable CONSTANT FINAL)
+    // Where colours came from: "dms", "caelestia", "palette:<name>", or
+    // "default" (QML falls back to its built-in M3 baseline).
+    Q_PROPERTY(QString source READ source CONSTANT FINAL)
     Q_PROPERTY(bool light READ light CONSTANT FINAL)
     Q_PROPERTY(QString sansFamily READ sansFamily CONSTANT FINAL)
     Q_PROPERTY(QString monoFamily READ monoFamily CONSTANT FINAL)
@@ -80,7 +83,7 @@ public:
     static Theme* create(QQmlEngine* engine, QJSEngine*);
     static Theme* instance();
 
-    [[nodiscard]] bool shellAvailable() const { return m_shellAvailable; }
+    [[nodiscard]] QString source() const { return m_source; }
     [[nodiscard]] bool light() const { return m_light; }
     [[nodiscard]] QString sansFamily() const { return m_sansFamily; }
     [[nodiscard]] QString monoFamily() const { return m_monoFamily; }
@@ -123,13 +126,14 @@ public:
 private:
     explicit Theme(QObject* parent = nullptr);
 
-    void loadScheme();
+    void loadScheme(const QString& theme);
+    bool loadColourFile(const QString& path);
     void loadShellConfig();
-    void loadDragshelfConfig();
+    QString loadDragshelfConfig();
 
     static QString readFile(const QString& path);
 
-    bool m_shellAvailable = false;
+    QString m_source = QStringLiteral("default");
     bool m_light = false;
     QString m_sansFamily = QStringLiteral("Google Sans Flex");
     QString m_monoFamily = QStringLiteral("CaskaydiaCove NF");

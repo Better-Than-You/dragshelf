@@ -60,8 +60,9 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   if missing. `excluded_dirs.txt` is seeded from the old caelestia/legacy
   locations so existing exclude rules survive; `config.json` holds
   `auto_update`, `auto_update_interval_minutes`, `transparency`
-  (`enabled`/`base`), `prefix` (the filter trigger), and one flat key per
-  category (`files`, `folder`, `images`, `videos`, `documents`). A template
+  (`enabled`/`base`), `theme` (default `"auto"`, see Theme below), `prefix`
+  (the filter trigger), and one flat key per category (`files`, `folder`,
+  `images`, `videos`, `documents`). A template
   lives in `config.json.example`. DragShelf reads `transparency` from its own
   config first, else falls back to `appearance.transparency` in the caelestia
   shell config, else stays opaque.
@@ -141,17 +142,30 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 - The old fuzzel scripts under `~/.local/bin/file_search/` and
   `~/.config/caelestia/file_search/` are dead; their exclude lists are only
   read once to seed `~/.config/dragshelf/excluded_dirs.txt`.
-- Theme (`Theme`, src/theme.cpp): the palette reads the shell's
-  wallpaper-generated scheme from `$XDG_STATE_HOME/caelestia/scheme.json` and
-  font/padding/rounding/spacing/transparency overrides from
-  `~/.config/caelestia/shell.json`. Those caelestia paths are intentional —
-  only the app name changed. Colours are read once at startup, so a running
-  palette won't live-reload on wallpaper change (short-lived window, restart is
-  fine). Verify discovery with `--verbose`: it logs "theme: shell scheme …" vs
-  "theme: … fallbacks".
+- Theme source (`Theme`, src/theme.cpp): `config.json` `theme` picks the
+  colours. `"auto"` tries the shell schemes: on niri (`XDG_CURRENT_DESKTOP`
+  contains `niri`) DMS `$XDG_CACHE_HOME/dms/dms-colors.json` goes first, then
+  caelestia `$XDG_STATE_HOME/caelestia/scheme.json`; elsewhere the order is
+  reversed. The first that yields colours wins. `"default"` skips loading and
+  keeps the M3 baseline; any other value is a palette name, tried in
+  `~/.config/dragshelf/themes/<name>.json`, then the bundled `themes/*.json`
+  compiled in at `:/DragShelf/themes/`. An unknown name logs a qWarning and
+  falls back to default. Font/padding/rounding/spacing/transparency overrides
+  still come only from `~/.config/caelestia/shell.json` (DMS typography is not
+  read). Those caelestia paths are intentional — only the app name changed.
+  Colours are read once at startup, so a running palette won't live-reload on
+  wallpaper change (short-lived window, restart is fine). Verify with
+  `--verbose`: it logs `theme: source <dms|caelestia|palette:NAME|default>`.
+- Palette files: `Theme::loadColourFile` accepts the caelestia shape
+  (`{"mode","colours":{camelCase:"rrggbb"}}`) and the DMS shape
+  (`{"mode","colors":{"dark"|"light":{snake_case:"#rrggbb"}}}`), normalises
+  keys to camelCase and strips `#`, dropping invalid colours. Roles are M3
+  names (`onSurface`, `surfaceContainerHigh`, `primaryContainer`, …); missing
+  roles fall back to the M3.qml baseline. New bundled palettes must be listed
+  under RESOURCES in CMakeLists.txt or they won't be compiled in.
 - UI layer: `qml/M3.qml` is a QML singleton exposing Material 3 colour roles,
   typography, shape/spacing and motion tokens. Colour roles call
-  `Theme.color(role, fallback)` so the caelestia scheme wins and the built-in
+  `Theme.color(role, fallback)` so the active scheme wins and the built-in
   M3 baseline only fills gaps. Components under `qml/components/`:
   `StyledRect` (tonal surface), `StyledText`, `MaterialIcon`, `SearchField`,
   `KeyCap`; `qml/Main.qml` composes the palette. Bundled fonts are registered

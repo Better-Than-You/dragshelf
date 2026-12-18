@@ -31,6 +31,9 @@ qt_add_qml_module(dragshelf
     RESOURCES
         assets/fonts/GoogleSansFlex.ttf
         assets/fonts/MaterialSymbolsRounded.ttf
+        themes/catppuccin-mocha.json
+        themes/gruvbox-dark.json
+        themes/nord.json
     SOURCES
         src/fileindexmodel.h
         src/fileindexmodel.cpp

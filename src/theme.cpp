@@ -31,9 +31,8 @@ Theme* Theme::instance()
 Theme::Theme(QObject* parent)
     : QObject(parent)
 {
-    loadScheme();
     loadShellConfig();
-    loadDragshelfConfig();
+    loadScheme(loadDragshelfConfig());
 
     m_titleLarge *= m_fontScale;
     m_titleMedium *= m_fontScale;
@@ -67,31 +66,86 @@ QString Theme::readFile(const QString& path)
     return QString::fromUtf8(file.readAll());
 }
 
-void Theme::loadScheme()
+static QString configHome()
 {
-    const QString stateHome = qEnvironmentVariable("XDG_STATE_HOME",
-        QDir::home().filePath(u".local/state"_s));
-    const QString data = readFile(stateHome + u"/caelestia/scheme.json"_s);
+    return qEnvironmentVariable("XDG_CONFIG_HOME", QDir::home().filePath(u".config"_s));
+}
+
+// Accepts caelestia ({"mode","colours":{camelCase: "rrggbb"}}) and DMS
+// ({"mode","colors":{"dark"|"light":{snake_case: "#rrggbb"}}}) shapes and
+// normalises keys to camelCase and values to bare hex.
+bool Theme::loadColourFile(const QString& path)
+{
+    const QString data = readFile(path);
     if (data.isEmpty())
-        return;
+        return false;
 
     const QJsonObject obj = QJsonDocument::fromJson(data.toUtf8()).object();
-    const QJsonObject colours = obj.value(u"colours"_s).toObject();
+    const bool light = obj.value(u"mode"_s).toString() == u"light";
+    QJsonObject colours = obj.value(u"colours"_s).toObject();
     if (colours.isEmpty())
+        colours = obj.value(u"colors"_s).toObject().value(light ? u"light"_s : u"dark"_s).toObject();
+
+    QVariantMap parsed;
+    for (auto it = colours.constBegin(); it != colours.constEnd(); ++it) {
+        QString key;
+        bool upper = false;
+        for (const QChar c : it.key()) {
+            if (c == u'_') { upper = true; continue; }
+            key += upper ? c.toUpper() : c;
+            upper = false;
+        }
+        QString value = it.value().toString();
+        if (value.startsWith(u'#'))
+            value.remove(0, 1);
+        if (QColor::isValidColorName(u'#' + value))
+            parsed.insert(key, value);
+    }
+    if (parsed.isEmpty())
+        return false;
+
+    m_colours = parsed;
+    m_light = light;
+    return true;
+}
+
+void Theme::loadScheme(const QString& theme)
+{
+    if (theme == u"default")
         return;
 
-    for (auto it = colours.constBegin(); it != colours.constEnd(); ++it)
-        m_colours.insert(it.key(), it.value().toString());
+    if (theme != u"auto") {
+        if (loadColourFile(configHome() + u"/dragshelf/themes/"_s + theme + u".json"_s)
+            || loadColourFile(u":/DragShelf/themes/"_s + theme + u".json"_s))
+            m_source = u"palette:"_s + theme;
+        else
+            qWarning("theme: palette \"%s\" not found, using default", qPrintable(theme));
+        return;
+    }
 
-    m_light = obj.value(u"mode"_s).toString() == u"light";
-    m_shellAvailable = true;
+    const QString dms = qEnvironmentVariable("XDG_CACHE_HOME", QDir::home().filePath(u".cache"_s))
+        + u"/dms/dms-colors.json"_s;
+    const QString caelestia = qEnvironmentVariable("XDG_STATE_HOME",
+                                  QDir::home().filePath(u".local/state"_s))
+        + u"/caelestia/scheme.json"_s;
+
+    // Desktop decides which shell's scheme is tried first.
+    const bool niri = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower()
+                          .split(u':').contains(u"niri"_s);
+    const QList<std::pair<QString, QString>> sources = niri
+        ? QList<std::pair<QString, QString>> { { u"dms"_s, dms }, { u"caelestia"_s, caelestia } }
+        : QList<std::pair<QString, QString>> { { u"caelestia"_s, caelestia }, { u"dms"_s, dms } };
+    for (const auto& [name, path] : sources) {
+        if (loadColourFile(path)) {
+            m_source = name;
+            return;
+        }
+    }
 }
 
 void Theme::loadShellConfig()
 {
-    const QString configHome = qEnvironmentVariable("XDG_CONFIG_HOME",
-        QDir::home().filePath(u".config"_s));
-    const QString data = readFile(configHome + u"/caelestia/shell.json"_s);
+    const QString data = readFile(configHome() + u"/caelestia/shell.json"_s);
     if (data.isEmpty())
         return;
 
@@ -147,22 +201,19 @@ void Theme::loadShellConfig()
 // The schema mirrors appearance.transparency in the shell config:
 //   "transparency": { "enabled": true, "base": 0.85 }
 // `base` is the surface opacity (0 = invisible, 1 = fully opaque).
-void Theme::loadDragshelfConfig()
+// Returns the "theme" value ("auto" when unset).
+QString Theme::loadDragshelfConfig()
 {
-    const QString configHome = qEnvironmentVariable("XDG_CONFIG_HOME",
-        QDir::home().filePath(u".config"_s));
-    const QString data = readFile(configHome + u"/dragshelf/config.json"_s);
-    if (data.isEmpty())
-        return;
+    const QString data = readFile(configHome() + u"/dragshelf/config.json"_s);
+    const QJsonObject obj = QJsonDocument::fromJson(data.toUtf8()).object();
+    const QString theme = obj.value(u"theme"_s).toString(u"auto"_s).trimmed();
 
-    const QJsonValue value = QJsonDocument::fromJson(data.toUtf8())
-                                 .object()
-                                 .value(u"transparency"_s);
-    if (!value.isObject())
-        return;
-
-    const QJsonObject transparency = value.toObject();
-    m_transparencyEnabled = transparency.value(u"enabled"_s).toBool(m_transparencyEnabled);
-    m_transparencyBase = std::clamp(
-        transparency.value(u"base"_s).toDouble(m_transparencyBase), 0.0, 1.0);
+    const QJsonValue value = obj.value(u"transparency"_s);
+    if (value.isObject()) {
+        const QJsonObject transparency = value.toObject();
+        m_transparencyEnabled = transparency.value(u"enabled"_s).toBool(m_transparencyEnabled);
+        m_transparencyBase = std::clamp(
+            transparency.value(u"base"_s).toDouble(m_transparencyBase), 0.0, 1.0);
+    }
+    return theme.isEmpty() ? u"auto"_s : theme;
 }

@@ -22,8 +22,9 @@ index, now with configurable excludes and automatic background refreshes.
   (`Terminal=true` .desktop entries such as micro/nano) are launched inside a
   terminal. `Ctrl+Alt+C` copies the absolute path.
 - Configurable index auto-refresh, exclude rules, and cache location.
-- Optional caelestia theming: reads the shell's wallpaper-generated colours,
-  fonts and spacing when available, with built-in fallbacks.
+- Theming: follows the wallpaper-generated colours of the DMS (niri) or
+  caelestia shell when available, or a bundled/custom palette via `theme`;
+  fonts and spacing follow caelestia's shell config. Built-in fallbacks.
 
 ## Dependencies (Arch Linux)
 
@@ -78,6 +79,7 @@ On first run the file is seeded from the old locations
         "enabled": true,
         "base": 0.85
     },
+    "theme": "auto",
     "prefix": ":",
     "files": "f",
     "folder": "/",
@@ -101,6 +103,12 @@ A ready-to-copy template lives in [`config.json.example`](config.json.example).
   DragShelf mirrors `appearance.transparency` from the caelestia shell config;
   with neither present it stays opaque. The value is read at startup, so
   restart the palette after editing it.
+- `theme` — colour source. `"auto"` (default) follows the wallpaper-generated
+  scheme of the DMS or caelestia shell (on niri DMS is tried first). `"default"`
+  uses the built-in colours. Any other value is a palette name:
+  `catppuccin-mocha`, `gruvbox-dark` and `nord` are bundled, and
+  `~/.config/dragshelf/themes/<name>.json` overrides or adds to them. An unknown
+  name logs a warning and uses the built-in colours.
 - `prefix` — the character that starts a filter (`:` by default). The category
   keys below map a category to the key typed after it: `:/` folders, `:i`
   images, `:v` videos, `:d` documents, `:f` files. Category prefixes are one
@@ -182,4 +190,6 @@ it.
 - Legacy tab-separated caches (`display\tfull`) are read fine; only the full
   path column is used.
 - Colours are read once at startup, so a running palette won't live-reload on
-  wallpaper change — restart it.
+  wallpaper change — restart it. DMS (`~/.cache/dms/dms-colors.json`) and
+  caelestia (`~/.local/state/caelestia/scheme.json`) schemes are both read;
+  see `theme` above to pick a palette instead.

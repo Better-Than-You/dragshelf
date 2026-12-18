@@ -179,6 +179,7 @@ void ensureConfigFiles()
         const QMap<QString, QString> categories = defaultPrefixCategories();
         for (auto it = categories.constBegin(); it != categories.constEnd(); ++it)
             defaults.insert(it.key(), it.value());
+        defaults.insert(u"theme"_s, u"auto"_s);
         QFile file(configFilePath());
         if (file.open(QIODevice::WriteOnly | QIODevice::Text))
             file.write(QJsonDocument(defaults).toJson(QJsonDocument::Indented));
@@ -309,7 +310,6 @@ constexpr qint64 NoisyPenaltyMs = qint64(30) * 24 * 60 * 60 * 1000;
 // --- Prefix filter categories --------------------------------------------
 //
 // A category only matches by extension; the model already knows whether an
-// entry is a directory, so "folder"/"files" need no extension list. Kept as
 // static sets to avoid rebuilding them on every filter pass.
 
 bool pathHasExtension(const QString &path, const QSet<QString> &extensions)
@@ -321,6 +321,7 @@ bool pathHasExtension(const QString &path, const QSet<QString> &extensions)
     return extensions.contains(path.mid(dot + 1).toLower());
 }
 
+// entry is a directory, so "folder"/"files" need no extension list. Kept as
 const QSet<QString> &imageExtensions()
 {
     static const QSet<QString> extensions = {
