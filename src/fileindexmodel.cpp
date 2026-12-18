@@ -30,8 +30,6 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
 
 constexpr int BatchSize = 2048;
-constexpr int MaxNameLen = 40;
-constexpr int MaxDisplayLen = 65;
 constexpr int DefaultAutoUpdateIntervalMinutes = 60;
 
 QString configHome()
@@ -245,45 +243,6 @@ QStringList parseExcludePatterns()
         patterns.append(QString::fromUtf8(line));
     }
     return patterns;
-}
-
-// Faithful C++ port of the retired bash formatter:
-//  - "~" prefix for paths under $HOME
-//  - name components longer than 40 chars keep their extension ("stem...ext")
-//  - display paths longer than 65 chars collapse middle directories
-QString formatDisplayPath(const QString &fullPath, const QString &home)
-{
-    QString display = fullPath.startsWith(home) ? u"~" + fullPath.mid(home.size()) : fullPath;
-
-    const QStringList parts = display.split(u'/', Qt::KeepEmptyParts);
-    QStringList truncated;
-    truncated.reserve(parts.size());
-    for (const QString &part : parts) {
-        if (part.size() <= MaxNameLen) {
-            truncated.append(part);
-            continue;
-        }
-        const qsizetype dot = part.lastIndexOf(u'.');
-        if (dot > 0 && dot < part.size() - 1) {
-            const QString ext = part.mid(dot);
-            const qsizetype avail = MaxNameLen - ext.size() - 3;
-            const QString shortPart = avail > 1 ? part.left(avail) + u"..." + ext
-                                                : part.left(MaxNameLen - 3) + u"...";
-            truncated.append(shortPart);
-        } else {
-            truncated.append(part.left(MaxNameLen - 3) + u"...");
-        }
-    }
-
-    QString joined = truncated.join(u'/');
-    if (joined.size() > MaxDisplayLen) {
-        const int n = truncated.size();
-        if (n >= 4)
-            joined = truncated[0] + u"/.../" + truncated[n - 2] + u'/' + truncated[n - 1];
-        else if (n == 3)
-            joined = truncated[0] + u"/.../" + truncated[2];
-    }
-    return joined;
 }
 
 // Directory names whose contents are build output, caches or logs rather than
@@ -693,13 +652,131 @@ bool launchInTerminal(const QStringList &command)
     return QProcess::startDetached(program, args);
 }
 
+// --- Row presentation helpers (visible rows only, never in the filter loop) --
+
+// Directories carry a trailing slash — strip it so they get a proper name
+// too ("~/a/Games/" -> "Games").
+QString baseName(const QString &path)
+{
+    QStringView p(path);
+    while (p.size() > 1 && p.endsWith(u'/'))
+        p.chop(1);
+    return p.mid(p.lastIndexOf(u'/') + 1).toString();
+}
+
+// Icon name per file type; QML derives the chip colour from it.
+QString kindIcon(const QString &path, bool isDir)
+{
+    if (isDir)
+        return u"folder"_s;
+    static const QHash<QString, QString> byExt = [] {
+        QHash<QString, QString> m;
+        const auto add = [&m](const QString &icon, std::initializer_list<const char16_t *> exts) {
+            for (const char16_t *e : exts)
+                m.insert(QString::fromUtf16(e), icon);
+        };
+        add(u"description"_s, { u"txt", u"log", u"rtf", u"doc", u"docx", u"odt", u"tex", u"rst", u"org", u"epub" });
+        add(u"markdown"_s, { u"md", u"markdown" });
+        add(u"table_chart"_s, { u"csv", u"tsv", u"xls", u"xlsx", u"ods" });
+        add(u"pdf"_s, { u"pdf" });
+        add(u"code"_s, { u"py", u"js", u"ts", u"jsx", u"tsx", u"cpp", u"cc", u"c", u"h", u"hpp", u"rs",
+                         u"go", u"java", u"json", u"xml", u"yaml", u"yml", u"toml", u"qml", u"html",
+                         u"css", u"scss", u"lua", u"php", u"rb", u"sql", u"vue", u"svelte", u"kdl" });
+        add(u"terminal"_s, { u"sh", u"bash", u"zsh", u"fish", u"bat", u"cmd", u"ps1" });
+        add(u"folder_zip"_s, { u"zip", u"tar", u"gz", u"7z", u"xz", u"bz2", u"rar", u"zst" });
+        add(u"music_note"_s, { u"mp3", u"wav", u"flac", u"ogg", u"m4a", u"opus" });
+        for (const QString &e : imageExtensions())
+            m.insert(e, u"image"_s);
+        for (const QString &e : videoExtensions())
+            m.insert(e, u"movie"_s);
+        return m;
+    }();
+    const qsizetype slash = path.lastIndexOf(u'/');
+    const qsizetype dot = path.lastIndexOf(u'.');
+    if (dot <= slash + 1 || dot == path.size() - 1)
+        return u"insert_drive_file"_s;
+    return byExt.value(path.mid(dot + 1).toLower(), u"insert_drive_file"_s);
+}
+
+QString formatAge(qint64 secs)
+{
+    if (secs < 60)
+        return u"now"_s;
+    if (secs < 3600)
+        return QString::number(secs / 60) + u"m";
+    if (secs < 86400)
+        return QString::number(secs / 3600) + u"h";
+    if (secs < 2 * 86400)
+        return u"yesterday"_s;
+    if (secs < 7 * 86400)
+        return QString::number(secs / 86400) + u"d";
+    if (secs < 35 * 86400)
+        return QString::number(secs / (7 * 86400)) + u"w";
+    if (secs < 365 * 86400)
+        return QString::number(secs / (30 * 86400)) + u"mo";
+    return QString::number(secs / (365 * 86400)) + u"y";
+}
+
+QString formatSize(qint64 bytes)
+{
+    static const char16_t *units[] = { u"B", u"KB", u"MB", u"GB", u"TB" };
+    double v = double(bytes);
+    int u = 0;
+    while (v >= 1024 && u < 4) {
+        v /= 1024;
+        ++u;
+    }
+    const QString num = u == 0 || v >= 10 ? QString::number(qRound64(v)) : QString::number(v, 'f', 1);
+    return num + u' ' + QString::fromUtf16(units[u]);
+}
+
+// Basename as StyledText with the query's characters highlighted: the
+// contiguous hit when the name contains the query (matches the substring
+// tiers in matchEntry()), else the greedy subsequence. Path-only matches get
+// no highlight.
+QString nameMarkup(const QString &name, const QString &query, const QString &colour)
+{
+    QList<bool> hit(name.size(), false);
+    bool any = false;
+    if (!query.isEmpty()) {
+        const qsizetype at = name.indexOf(query, 0, Qt::CaseInsensitive);
+        if (at >= 0) {
+            for (qsizetype i = 0; i < query.size(); ++i)
+                hit[at + i] = true;
+            any = true;
+        } else {
+            qsizetype q = 0;
+            for (qsizetype i = 0; i < name.size() && q < query.size(); ++i) {
+                if (foldChar(name.at(i)) == foldChar(query.at(q))) {
+                    hit[i] = true;
+                    ++q;
+                }
+            }
+            any = q == query.size();
+        }
+    }
+    if (!any)
+        return name.toHtmlEscaped();
+    QString out;
+    out.reserve(name.size() * 2);
+    const QString open = u"<b><font color=\""_s + colour + u"\">"_s;
+    for (qsizetype i = 0; i < name.size();) {
+        qsizetype j = i;
+        while (j < name.size() && hit[j] == hit[i])
+            ++j;
+        const QString run = name.mid(i, j - i).toHtmlEscaped();
+        out += hit[i] ? open + run + u"</font></b>"_s : run;
+        i = j;
+    }
+    return out;
+}
+
 } // namespace
 
 FileIndexModel::Entry FileIndexModel::makeEntry(const QString &path, const QString &home)
 {
     Entry entry;
     entry.path = path;
-    entry.display = formatDisplayPath(path, home);
 
     // Raw stat: QFileInfo::lastModified() converts to local time under a global
     // timezone lock, which made the load 3x slower and serialised the workers.
@@ -707,6 +784,8 @@ FileIndexModel::Entry FileIndexModel::makeEntry(const QString &path, const QStri
     if (::stat(QFile::encodeName(path).constData(), &st) == 0) {
         entry.isDir = S_ISDIR(st.st_mode);
         entry.rankMs = qint64(st.st_mtim.tv_sec) * 1000 + st.st_mtim.tv_nsec / 1000000;
+        entry.mtimeSec = qint64(st.st_mtim.tv_sec);
+        entry.size = qint64(st.st_size);
     }
     if (hasNoisyComponent(path))
         entry.rankMs -= NoisyPenaltyMs;
@@ -935,18 +1014,25 @@ QVariant FileIndexModel::data(const QModelIndex &index, int role) const
     if (!entry)
         return {};
     switch (role) {
-    case DisplayRole:  return entry->display;
+    case ParentRole: {
+        QStringView p(entry->path);
+        while (p.size() > 1 && p.endsWith(u'/'))
+            p.chop(1);
+        p = p.left(qMax<qsizetype>(p.lastIndexOf(u'/'), 1));
+        const QString home = QDir::homePath();
+        if (p.startsWith(home) && (p.size() == home.size() || p.at(home.size()) == u'/'))
+            return QString(u"~"_s + p.mid(home.size()));
+        return p.toString();
+    }
+    case KindRole:     return kindIcon(entry->path, entry->isDir);
+    case AgeRole:      return entry->mtimeSec ? formatAge(QDateTime::currentSecsSinceEpoch() - entry->mtimeSec) : QString();
+    case SizeRole:     return entry->isDir || entry->size < 0 ? QString() : formatSize(entry->size);
+    case NameMarkupRole:
+        return nameMarkup(baseName(entry->path), m_appliedFilter, m_highlightColor);
     case FullPathRole: return entry->path;
     case FileUrlRole:  return QUrl::fromLocalFile(entry->path);
     case IsDirRole:    return entry->isDir;
-    case FileNameRole: {
-        // Directories carry a trailing slash — strip it so they get a
-        // proper name too ("~/a/Games/" -> "Games").
-        QString p = entry->path;
-        while (p.size() > 1 && p.endsWith(u'/'))
-            p.chop(1);
-        return p.mid(p.lastIndexOf(u'/') + 1);
-    }
+    case FileNameRole: return baseName(entry->path);
     }
     return {};
 }
@@ -954,7 +1040,11 @@ QVariant FileIndexModel::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> FileIndexModel::roleNames() const
 {
     return {
-        {DisplayRole, "display"},
+        {ParentRole, "parentPath"},
+        {KindRole, "kind"},
+        {AgeRole, "age"},
+        {SizeRole, "sizeText"},
+        {NameMarkupRole, "nameMarkup"},
         {FullPathRole, "fullPath"},
         {FileUrlRole, "fileUrl"},
         {FileNameRole, "fileName"},

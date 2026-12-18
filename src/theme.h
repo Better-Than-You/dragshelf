@@ -79,6 +79,13 @@ class Theme : public QObject {
     // durations are multiplied by this so animations match the desktop.
     Q_PROPERTY(qreal animScale READ animScale CONSTANT FINAL)
 
+    // Window frame. On niri with DMS, every window is clipped to
+    // `geometry-corner-radius` and gets a focus ring drawn around it, so the
+    // palette must use that radius and skip its own outline, or the ring and
+    // the panel's rounder corners disagree. compositorFrame is false elsewhere.
+    Q_PROPERTY(bool compositorFrame READ compositorFrame CONSTANT FINAL)
+    Q_PROPERTY(int frameRadius READ frameRadius CONSTANT FINAL)
+
 public:
     static Theme* create(QQmlEngine* engine, QJSEngine*);
     static Theme* instance();
@@ -117,6 +124,8 @@ public:
     [[nodiscard]] bool transparencyEnabled() const { return m_transparencyEnabled; }
     [[nodiscard]] qreal transparencyBase() const { return m_transparencyBase; }
     [[nodiscard]] qreal animScale() const { return m_animScale; }
+    [[nodiscard]] bool compositorFrame() const { return m_frameRadius >= 0; }
+    [[nodiscard]] int frameRadius() const { return m_frameRadius >= 0 ? m_frameRadius : m_roundExtraLarge; }
 
     // Scheme colour by M3 role name ("surfaceContainerHigh", "onSurface",
     // "secondaryContainer"...). Falls back when unset; fallback strings use
@@ -129,6 +138,7 @@ private:
     void loadScheme(const QString& theme);
     bool loadColourFile(const QString& path);
     void loadShellConfig();
+    void loadCompositorFrame();
     QString loadDragshelfConfig();
 
     static QString readFile(const QString& path);
@@ -168,6 +178,7 @@ private:
     bool m_transparencyEnabled = false;
     qreal m_transparencyBase = 0.85;
     qreal m_animScale = 1;
+    int m_frameRadius = -1; // compositor's window corner radius, -1 = none
     QVariantMap m_colours;
 
     static Theme* s_instance;

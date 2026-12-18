@@ -16,8 +16,10 @@ index, now with configurable excludes and automatic background refreshes.
   bonuses, start-of-string hits), matched against full paths, ranked results.
 - Native drag-and-drop out of the list via `text/uri-list` (+ `text/plain`
   fallback so terminals receive a plain absolute path).
-- Rows show the filename with the truncated path beneath it (`~` prefix,
-  40-char name truncation preserving extensions, 65-char path collapse).
+- Rows show the filename, with the characters you typed highlighted, and its
+  folder beneath it (`~`-relative). A colour-coded chip marks the file type
+  (video, image, document, code, folder, …), and the right side shows how
+  long ago it was modified plus its size.
 - Enter opens with the system default handler; terminal-only editors
   (`Terminal=true` .desktop entries such as micro/nano) are launched inside a
   terminal. `Ctrl+Alt+C` copies the absolute path.

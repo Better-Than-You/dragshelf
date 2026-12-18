@@ -181,7 +181,10 @@ ApplicationWindow {
     title: "DragShelf"
 
     Component.onCompleted: {
+        index.highlightColor = M3.primary.toString();
         dbg("theme: source " + Theme.source);
+        dbg("theme: frame " + (Theme.compositorFrame ? "compositor" : "own")
+            + " radius " + Theme.frameRadius);
         dbg(M3.surfaceOpacity < 1
             ? "theme: surface opacity " + M3.surfaceOpacity.toFixed(2)
             : "theme: surfaces opaque");
@@ -224,9 +227,11 @@ ApplicationWindow {
         id: panel
 
         anchors.fill: parent
-        radius: M3.shapeExtraLarge
+        // On niri the compositor clips the window and draws the ring; match
+        // its radius and leave the outline to it (Theme.compositorFrame).
+        radius: Theme.frameRadius
         color: M3.surfaceRaised
-        border.width: 1
+        border.width: Theme.compositorFrame ? 0 : 1
         border.color: M3.outlineVariant
 
         ColumnLayout {
@@ -343,7 +348,11 @@ ApplicationWindow {
                         id: del
 
                         required property int index
-                        required property string display
+                        required property string parentPath
+                        required property string kind
+                        required property string age
+                        required property string sizeText
+                        required property string nameMarkup
                         required property string fullPath
                         required property string fileName
                         required property url fileUrl
@@ -379,44 +388,25 @@ ApplicationWindow {
                                 anchors.rightMargin: M3.padSmall + 36 + M3.spaceSmall
                                 spacing: M3.spaceMedium
 
-                                MaterialIcon {
+                                // Tonal chip: hue says the file type at a glance.
+                                StyledRect {
                                     Layout.alignment: Qt.AlignVCenter
-                                    Layout.preferredWidth: 24
-                                    icon: {
-                                        if (del.isDir)
-                                            return "folder";
-                                        const name = del.fileName;
-                                        if (!name || name.indexOf('.') === -1)
-                                            return "insert_drive_file";
-                                        const lower = name.toLowerCase();
-                                        if (lower.endsWith(".txt") || lower.endsWith(".log") || lower.endsWith(".rtf"))
-                                            return "description";
-                                        if (lower.endsWith(".md") || lower.endsWith(".markdown"))
-                                            return "markdown";
-                                        if (lower.endsWith(".csv") || lower.endsWith(".xlsx") || lower.endsWith(".xls"))
-                                            return "table_chart";
-                                        if (lower.endsWith(".pdf"))
-                                            return "pdf";
-                                        if (lower.endsWith(".py") || lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".jsx") || lower.endsWith(".tsx") || lower.endsWith(".cpp") || lower.endsWith(".c") || lower.endsWith(".h") || lower.endsWith(".hpp") || lower.endsWith(".rs") || lower.endsWith(".go") || lower.endsWith(".java") || lower.endsWith(".json") || lower.endsWith(".xml") || lower.endsWith(".yaml") || lower.endsWith(".yml") || lower.endsWith(".toml") || lower.endsWith(".qml") || lower.endsWith(".html") || lower.endsWith(".css") || lower.endsWith(".scss") || lower.endsWith(".lua") || lower.endsWith(".php") || lower.endsWith(".rb") || lower.endsWith(".sql") || lower.endsWith(".vue") || lower.endsWith(".svelte"))
-                                            return "code";
-                                        if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh") || lower.endsWith(".fish") || lower.endsWith(".bat") || lower.endsWith(".cmd") || lower.endsWith(".ps1"))
-                                            return "terminal";
-                                        if (lower.endsWith(".zip") || lower.endsWith(".tar") || lower.endsWith(".gz") || lower.endsWith(".7z") || lower.endsWith(".xz") || lower.endsWith(".bz2") || lower.endsWith(".rar"))
-                                            return "folder_zip";
-                                        if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".gif") || lower.endsWith(".webp") || lower.endsWith(".svg") || lower.endsWith(".ico") || lower.endsWith(".avif") || lower.endsWith(".heic") || lower.endsWith(".bmp"))
-                                            return "image";
-                                        if (lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".mov") || lower.endsWith(".webm") || lower.endsWith(".avi") || lower.endsWith(".flv"))
-                                            return "movie";
-                                        if (lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".flac") || lower.endsWith(".ogg") || lower.endsWith(".m4a") || lower.endsWith(".opus"))
-                                            return "music_note";
-                                        if (lower.endsWith(".csv") || lower.endsWith(".xls") || lower.endsWith(".xlsx"))
-                                            return "table_chart";
-                                        return "insert_drive_file";
-                                    }
-                                    font: M3.iconMedium
-                                    color: del.ListView.isCurrentItem
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    radius: M3.shapeSmall
+                                    // Pastel tones wash out on the filled
+                                    // current row; follow its text colour there.
+                                    readonly property color tone: del.ListView.isCurrentItem
                                         ? M3.secondaryContainerText
-                                        : M3.surfaceTextVariant
+                                        : M3.kindColor(del.kind)
+                                    color: Qt.alpha(tone, del.ListView.isCurrentItem ? 0.12 : 0.16)
+
+                                    MaterialIcon {
+                                        anchors.centerIn: parent
+                                        icon: del.kind
+                                        font: M3.iconSmall
+                                        color: parent.tone
+                                    }
                                 }
 
                                 ColumnLayout {
@@ -424,9 +414,15 @@ ApplicationWindow {
                                     Layout.alignment: Qt.AlignVCenter
                                     spacing: 2
 
+                                    // Query hits come pre-marked from the
+                                    // model; on the filled current row keep
+                                    // the bold but drop the accent colour.
                                     Text {
                                         Layout.fillWidth: true
-                                        text: del.fileName
+                                        text: del.ListView.isCurrentItem
+                                            ? del.nameMarkup.replace(/<\/?font[^>]*>/g, "")
+                                            : del.nameMarkup
+                                        textFormat: Text.StyledText
                                         font: M3.bodyLarge
                                         color: del.ListView.isCurrentItem
                                             ? M3.secondaryContainerText
@@ -435,14 +431,42 @@ ApplicationWindow {
                                         renderType: Text.NativeRendering
                                     }
 
+                                    // Parent folder only: the name is already above.
                                     Text {
                                         Layout.fillWidth: true
-                                        text: del.display
+                                        text: del.parentPath
                                         font: M3.labelSmall
                                         color: del.ListView.isCurrentItem
                                             ? Qt.alpha(M3.secondaryContainerText, 0.75)
                                             : M3.surfaceTextVariant
                                         elide: Text.ElideMiddle
+                                        renderType: Text.NativeRendering
+                                    }
+                                }
+
+                                // Modified age over size, right-aligned.
+                                ColumnLayout {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 2
+
+                                    Text {
+                                        Layout.alignment: Qt.AlignRight
+                                        text: del.age
+                                        font: M3.labelMedium
+                                        color: del.ListView.isCurrentItem
+                                            ? M3.secondaryContainerText
+                                            : M3.surfaceTextVariant
+                                        renderType: Text.NativeRendering
+                                    }
+
+                                    Text {
+                                        Layout.alignment: Qt.AlignRight
+                                        visible: text.length > 0
+                                        text: del.sizeText
+                                        font: M3.labelSmall
+                                        color: del.ListView.isCurrentItem
+                                            ? Qt.alpha(M3.secondaryContainerText, 0.75)
+                                            : Qt.alpha(M3.surfaceTextVariant, 0.8)
                                         renderType: Text.NativeRendering
                                     }
                                 }

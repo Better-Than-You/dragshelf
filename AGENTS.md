@@ -52,6 +52,15 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   is one frame (16 ms) — filter workers cancel via `m_generation`, so don't
   raise it to hide work. `--verbose` logs `timing:` lines (QML load, first
   frame, cache rank with read/stat split, per-filter µs).
+- Row presentation is computed per visible row in `data()`, never at load or
+  in the filter loop: `parentPath` (`~`-relative dir), `kind` (icon name from
+  the extension; QML maps it to a chip hue via `M3.kindColor`), `age`/
+  `sizeText` from `mtimeSec`/`size` captured by the same `::stat` in
+  `makeEntry()`, and `nameMarkup` (StyledText basename; the contiguous hit
+  when the name contains the query, else the greedy subsequence, coloured
+  with `highlightColor` which QML sets to `M3.primary`). The old per-entry
+  truncated display path is gone — it was the only thing it fed, and
+  dropping it cut cache load ~20%.
 - Cache format: raw absolute paths, one per line. Legacy caches are
   `display\tfull`; the loader splits at the first tab and uses only the full
   path. On first run a legacy `~/.cache/fuzzel_file_idx` is renamed into the
@@ -172,6 +181,15 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   Colours are read once at startup, so a running palette won't live-reload on
   wallpaper change (short-lived window, restart is fine). Verify with
   `--verbose`: it logs `theme: source <dms|caelestia|palette:NAME|default>`.
+- Window frame on niri: DMS's generated `~/.config/niri/dms/layout.kdl` has a
+  catch-all window-rule (`geometry-corner-radius`, `clip-to-geometry`, plus a
+  2px focus ring drawn around the window). `Theme::loadCompositorFrame()`
+  reads that radius when `XDG_CURRENT_DESKTOP` contains `niri`; then
+  `Theme.compositorFrame` is true, the panel uses `Theme.frameRadius` and
+  drops its own 1px outline. Otherwise (Hyprland) the panel keeps
+  `shapeExtraLarge` and draws its outline. Mismatched radii showed as blurred
+  wedges between niri's ring and the panel corners, plus a doubled border.
+  `--verbose` logs `theme: frame <compositor|own> radius N`.
 - Palette files: `Theme::loadColourFile` accepts the caelestia shape
   (`{"mode","colours":{camelCase:"rrggbb"}}`) and the DMS shape
   (`{"mode","colors":{"dark"|"light":{snake_case:"#rrggbb"}}}`), normalises

@@ -42,14 +42,20 @@ class FileIndexModel : public QAbstractListModel
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
     // True while `fd` is rebuilding the cache from scratch.
     Q_PROPERTY(bool rebuilding READ rebuilding NOTIFY rebuildingChanged)
+    // Colour for matched characters in NameMarkupRole ("#rrggbb"); set by QML.
+    Q_PROPERTY(QString highlightColor MEMBER m_highlightColor)
 
 public:
     enum Roles {
-        DisplayRole = Qt::UserRole + 1, // truncated display path ("~/a/.../b.txt")
+        ParentRole = Qt::UserRole + 1, // containing directory, "~"-relative
         FullPathRole,                   // absolute path
         FileUrlRole,                    // file:/// URL for drag-and-drop
         FileNameRole,                   // last path component
         IsDirRole,                      // lets QML pick folder/file glyphs
+        KindRole,                       // icon name for the file type ("movie", "folder", …)
+        AgeRole,                        // compact modified age ("3h", "yesterday")
+        SizeRole,                       // human size; empty for directories
+        NameMarkupRole,                 // StyledText basename, query hits highlighted
     };
     Q_ENUM(Roles)
 
@@ -114,8 +120,9 @@ signals:
 private:
     struct Entry {
         QString path;    // absolute path
-        QString display; // truncated display form
         qint64 rankMs = 0; // mtime, shifted down for generated/noisy paths
+        qint64 mtimeSec = 0;  // real mtime, for the age column
+        qint64 size = -1;     // bytes; -1 when stat failed
         int nameStart = 0;    // offset of the basename in path
         int recencyBonus = 0; // query-time score boost derived from rankMs
         bool isDir = false;
@@ -154,6 +161,7 @@ private:
     std::vector<int> m_rows;                             // model row -> index into source
 
     QString m_filter;
+    QString m_highlightColor = QStringLiteral("#ffb59a");
     QString m_category;
     QString m_appliedFilter;
     QString m_appliedCategory;

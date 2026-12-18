@@ -157,6 +157,27 @@ QtObject {
         pointSize: Math.round(Theme.iconLarge)
     })
 
+    // --- File-type tones ---------------------------------------------------
+    // Hue per row kind (FileIndexModel KindRole icon name) for the icon chip;
+    // pastel on dark schemes, deep on light ones. Unknown kinds stay neutral.
+    readonly property var kindTones: ({
+        "movie":       ["#f4a7c0", "#a3385e"],
+        "image":       ["#9fd8a0", "#2f6e33"],
+        "music_note":  ["#e7a8e8", "#8a3a8c"],
+        "description": ["#a9c7f5", "#2f5b9c"],
+        "markdown":    ["#a9c7f5", "#2f5b9c"],
+        "pdf":         ["#f2a49a", "#a33a2c"],
+        "table_chart": ["#8fd6cc", "#1f6b62"],
+        "folder":      ["#f2c97a", "#8a5d00"],
+        "code":        ["#c8b0f0", "#5f43a0"],
+        "terminal":    ["#e6d58a", "#6e5e00"],
+        "folder_zip":  ["#f0b48a", "#8f4b16"]
+    })
+    function kindColor(kind) {
+        const tone = kindTones[kind];
+        return tone ? tone[light ? 1 : 0] : surfaceTextVariant;
+    }
+
     // --- Motion (scaled by the shell's appearance.anim.durations.scale) ----
     readonly property real motionScale: Theme.animScale
     readonly property int durationFastEffects: Math.max(1, Math.round(150 * motionScale))

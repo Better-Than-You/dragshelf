@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 
 #include <algorithm>
 
@@ -33,6 +34,7 @@ Theme::Theme(QObject* parent)
 {
     loadShellConfig();
     loadScheme(loadDragshelfConfig());
+    loadCompositorFrame();
 
     m_titleLarge *= m_fontScale;
     m_titleMedium *= m_fontScale;
@@ -195,6 +197,19 @@ void Theme::loadShellConfig()
                                 .value(u"durations"_s).toObject()
                                 .value(u"scale"_s).toDouble(1);
     m_animScale = std::clamp(animScale, 0.1, 3.0);
+}
+
+// niri+DMS clips every window to a rounded rect (window-rule in the
+// DMS-generated layout.kdl) and draws its focus ring around that shape.
+void Theme::loadCompositorFrame()
+{
+    if (!qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower().split(u':').contains(u"niri"_s))
+        return;
+    static const QRegularExpression re(u"^\\s*geometry-corner-radius\\s+([0-9.]+)"_s,
+                                       QRegularExpression::MultilineOption);
+    const auto m = re.match(readFile(configHome() + u"/niri/dms/layout.kdl"_s));
+    if (m.hasMatch())
+        m_frameRadius = qRound(m.captured(1).toDouble());
 }
 
 // DragShelf's own config.json can override the shell's transparency setting.
