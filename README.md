@@ -1,77 +1,215 @@
-# DragShelf
+<p align="center">
+  <img src="docs/assets/logo.svg" width="128" alt="DragShelf logo">
+</p>
 
-A fast Qt6/QML file palette for Hyprland/Wayland whose core feature is
-**native drag-and-drop** — grab any result and drop it straight into
-browsers, Dolphin, editors or terminals.
+<h1 align="center">DragShelf</h1>
 
-DragShelf grew out of a fuzzel-based bash prototype; the Qt app fully replaces
-it and the old scripts are gone. The palette still uses the same `fd`-powered
-index, now with configurable excludes and automatic background refreshes.
+<p align="center">
+  <b>Find any file in your home folder, then drag it straight into the app that needs it.</b><br>
+  A fast Qt 6 / QML file palette for Wayland, built around native drag-and-drop.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Better-Than-You/dragshelf/stargazers"><img src="https://img.shields.io/github/stars/Better-Than-You/dragshelf?style=for-the-badge&labelColor=101418&color=cba6f7&logo=github&logoColor=cdd6f4" alt="Stars"></a>
+  <a href="https://github.com/Better-Than-You/dragshelf/commits/main"><img src="https://img.shields.io/github/last-commit/Better-Than-You/dragshelf?style=for-the-badge&labelColor=101418&color=89b4fa" alt="Last commit"></a>
+  <a href="https://github.com/Better-Than-You/dragshelf"><img src="https://img.shields.io/github/repo-size/Better-Than-You/dragshelf?style=for-the-badge&labelColor=101418&color=a6e3a1" alt="Repo size"></a>
+  <br>
+  <img src="https://img.shields.io/badge/Qt-6.5%2B-41cd52?style=for-the-badge&labelColor=101418&logo=qt&logoColor=41cd52" alt="Qt 6.5+">
+  <img src="https://img.shields.io/badge/C%2B%2B-17-89b4fa?style=for-the-badge&labelColor=101418&logo=cplusplus&logoColor=89b4fa" alt="C++17">
+  <img src="https://img.shields.io/badge/Wayland-native%20DnD-f9e2af?style=for-the-badge&labelColor=101418&logo=wayland&logoColor=f9e2af" alt="Wayland">
+  <img src="https://img.shields.io/badge/Hyprland%20%C2%B7%20niri-ready-f5c2e7?style=for-the-badge&labelColor=101418&logo=hyprland&logoColor=f5c2e7" alt="Hyprland and niri">
+  <br>
+  <img src="https://img.shields.io/badge/first%20frame-~100%20ms-cba6f7?style=for-the-badge&labelColor=101418" alt="First frame in about 100 ms">
+  <img src="https://img.shields.io/badge/per%20keystroke-~9%20ms-cba6f7?style=for-the-badge&labelColor=101418" alt="About 9 ms per keystroke">
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/hero.png" width="100%" alt="DragShelf filtering images for 'wall' while wallpaper-dunes.webp is dragged into a browser upload area">
+</p>
+
+Press <kbd>Alt</kbd> + <kbd>Space</kbd>, type a few letters, then drag the
+row into a browser upload, Dolphin, an editor or a terminal. The drop
+carries a real `file://` URI, so the target treats it like a drag from a file
+manager. You don't need to open a file picker or paste a path.
+
+DragShelf replaces an earlier fuzzel + bash prototype. It keeps the same
+`fd`-built index and adds a native UI, ranking, category filters and
+background refreshes.
 
 ## Features
 
-- Instant popup window; the index loads asynchronously in batches so the UI
-  never blocks, even on first run while `fd` builds the cache.
-- Fuzzy filtering (fzf-style scoring: consecutive runs, path-separator
-  bonuses, start-of-string hits), matched against full paths, ranked results.
-- Native drag-and-drop out of the list via `text/uri-list` (+ `text/plain`
-  fallback so terminals receive a plain absolute path).
-- Rows show the filename, with the characters you typed highlighted, and its
-  folder beneath it (`~`-relative). A colour-coded chip marks the file type
-  (video, image, document, code, folder, …), and the right side shows how
-  long ago it was modified plus its size.
-- Enter opens with the system default handler; terminal-only editors
-  (`Terminal=true` .desktop entries such as micro/nano) are launched inside a
-  terminal. `Ctrl+Alt+C` copies the absolute path.
-- Configurable index auto-refresh, exclude rules, and cache location.
-- Theming: follows the wallpaper-generated colours of the DMS (niri) or
-  caelestia shell when available, or a bundled/custom palette via `theme`;
-  fonts and spacing follow caelestia's shell config. Built-in fallbacks.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Native drag-and-drop</h3>
+      Rows are real Wayland DnD sources offering <code>text/uri-list</code>,
+      plus <code>text/plain</code> so terminals receive a plain absolute path.
+      The palette closes as soon as the drop lands.
+    </td>
+    <td width="50%" valign="top">
+      <h3>Recent files first</h3>
+      With an empty query the list is ordered by modification time, newest
+      first. Build output, caches, logs and hidden folders (except
+      <code>~/.config</code>) are pushed down so they don't crowd the top.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>Filename-aware fuzzy search</h3>
+      fzf-style scoring. Exact, prefix and substring hits on the
+      <em>filename</em> rank above path matches, and recency breaks ties
+      within a tier. The matched characters are highlighted.
+    </td>
+    <td valign="top">
+      <h3>Category filters</h3>
+      <code>:i</code> images, <code>:v</code> videos, <code>:d</code>
+      documents, <code>:/</code> folders, <code>:f</code> files. The prefix
+      turns into a chip in the search field, and all the keys can be changed.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>Opens files correctly</h3>
+      <kbd>Enter</kbd> uses your default app. Terminal-only editors such as
+      micro and nano are started inside a terminal. <kbd>Shift</kbd>+<kbd>Enter</kbd>
+      shows the file in your file manager.
+    </td>
+    <td valign="top">
+      <h3>Follows your shell's colours</h3>
+      Picks up the wallpaper colours from DMS (niri) or caelestia
+      (Hyprland). Catppuccin Mocha, Nord and Gruvbox are bundled, and you can
+      add your own palette.
+    </td>
+  </tr>
+</table>
 
-## Dependencies (Arch Linux)
+### Recent files and prefix filters
+
+<p align="center">
+  <img src="docs/assets/palette-recent.png" width="49%" alt="Empty query: newest files first, each with a type chip, age and size">
+  <img src="docs/assets/filter-images.png" width="49%" alt="Images filter chip with the query 'wall'">
+</p>
+<p align="center">
+  <img src="docs/assets/filter-videos.png" width="49%" alt="Videos filter chip with the query 'rec'">
+  <img src="docs/assets/filter-folders.png" width="49%" alt="Folders filter chip with the query 'proj'">
+</p>
+
+Each row shows the filename with your match highlighted, the folder it lives
+in (relative to `~`), a colour-coded type chip, how long ago it was modified,
+and its size. The folder button on the right opens its location.
+
+### Themes
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/theme-catppuccin-mocha.png" alt="Catppuccin Mocha theme"><br><code>catppuccin-mocha</code></td>
+    <td align="center"><img src="docs/assets/theme-nord.png" alt="Nord theme"><br><code>nord</code></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/theme-gruvbox-dark.png" alt="Gruvbox Dark theme"><br><code>gruvbox-dark</code></td>
+    <td align="center"><img src="docs/assets/theme-default.png" alt="Built-in default theme"><br><code>default</code></td>
+  </tr>
+</table>
+
+> [!TIP]
+> With `"theme": "auto"` (the default) you won't see any of these exactly:
+> DragShelf uses the colours your shell generated from your current
+> wallpaper.
+
+## Install
+
+### Dependencies (Arch Linux)
 
 ```sh
 sudo pacman -S --needed qt6-base qt6-declarative cmake fd
 ```
 
-Optional: `wl-clipboard` is *not* required (clipboard uses Qt natively);
-the `caelestia` CLI is used for toasts when available. No `.desktop` file is
-needed — the binary embeds its QML module and works from any location.
+`wl-clipboard` is **not** needed, because the clipboard goes through Qt. If the
+`caelestia` CLI is installed, DragShelf uses it for toasts. You don't need a
+`.desktop` file: the QML, fonts and themes are compiled into the binary, so
+it runs from any location.
 
-## Build & install
+### Build
 
 ```sh
+git clone https://github.com/Better-Than-You/dragshelf.git
+cd dragshelf
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-install -Dm755 build/dragshelf ~/.local/bin/dragshelf
-# or system-wide:
-sudo cmake --install build
+install -Dm755 build/dragshelf ~/.local/bin/dragshelf   # or: sudo cmake --install build
+```
+
+### Bind it to a key
+
+Hyprland (`~/.config/caelestia/hypr-user.lua`):
+
+```lua
+local home = os.getenv("HOME")
+
+hl.bind(
+    vars.kbFileSearch,
+    hl.dsp.exec_cmd(home .. "/.local/bin/dragshelf", {
+        float = true,
+        size = { 800, 600 },
+        center = true,
+    })
+)
+```
+
+The Wayland app_id is `dragshelf`; use it in floating or pinned window rules.
+
+> [!NOTE]
+> Only one palette runs at a time. Launching it again raises the open
+> window (best-effort on Wayland). DragShelf deliberately does **not** close
+> on focus loss: with `input.follow_mouse = 1`, any stray hover would close it
+> and cancel a drag halfway through.
+
+## Usage
+
+| Key | Action |
+|---|---|
+| *type* | fuzzy filter |
+| <kbd>:</kbd> + key | category filter (`:i` `:v` `:d` `:/` `:f`) |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | move selection |
+| <kbd>Enter</kbd> | open with the default app |
+| <kbd>Shift</kbd> + <kbd>Enter</kbd> | open containing folder |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | copy absolute path |
+| <kbd>Ctrl</kbd> + <kbd>R</kbd> | drop the cache and rebuild the index |
+| <kbd>Backspace</kbd> on an empty filtered query | remove the category chip |
+| <kbd>Esc</kbd> | remove the category chip, then quit |
+| mouse drag | drag the file into another app |
+
+The palette closes after it opens a file, reveals a folder or finishes a
+drag. The folder icon at the end of each row does the same as
+<kbd>Shift</kbd>+<kbd>Enter</kbd>: files open their parent folder, folders
+open themselves. The file manager is the `inode/directory` default from
+`xdg-mime`, falling back to `gio open` or `xdg-open`.
+
+### Command line
+
+```sh
+dragshelf                  # open the palette
+dragshelf --verbose        # log DnD, theme and timing info to stderr
+dragshelf --rebuild-index  # rebuild the cache without a window (safe from a timer)
 ```
 
 ## Configuration
 
-All user configuration lives in `~/.config/dragshelf/` (or
-`$XDG_CONFIG_HOME/dragshelf/`). Both files are created with defaults on first
-run.
+Everything lives in `~/.config/dragshelf/` (or `$XDG_CONFIG_HOME/dragshelf/`).
+Both files are created with defaults on first run, and missing or invalid
+values fall back to those defaults.
 
-### `excluded_dirs.txt`
-
-One `fd --exclude` glob per line. Blank lines and lines starting with `#` are
-ignored. Example:
-
-```
-node_modules
-target
-.git
-.cache
-development
-```
-
-On first run the file is seeded from the old locations
-(`~/.config/caelestia/file_search/excluded_dirs.txt`, then
-`~/.local/bin/file_search/excluded_dirs.txt`) so existing rules carry over.
-
-### `config.json`
+<details>
+<summary><b><code>config.json</code></b>: refresh, transparency, theme and filter keys</summary>
 
 ```json
 {
@@ -91,107 +229,129 @@ On first run the file is seeded from the old locations
 }
 ```
 
-A ready-to-copy template lives in [`config.json.example`](config.json.example).
+A template to copy is in [`config.json.example`](config.json.example).
 
-- `auto_update` — when `true`, refresh the index after the cache gets older
-  than the interval. Set to `false` to rebuild only when the cache is missing
-  or when you press `Ctrl+R`.
-- `auto_update_interval_minutes` — how old the cache may get before a
-  background refresh, clamped to 1 minute … 7 days.
-- `transparency.enabled` — `true` renders the palette surface translucent;
-  `false` keeps it fully opaque.
-- `transparency.base` — surface opacity from `0.0` (invisible) to `1.0`
-  (opaque), clamped. When the `transparency` block is omitted entirely,
-  DragShelf mirrors `appearance.transparency` from the caelestia shell config;
-  with neither present it stays opaque. The value is read at startup, so
-  restart the palette after editing it.
-- `theme` — colour source. `"auto"` (default) follows the wallpaper-generated
-  scheme of the DMS or caelestia shell (on niri DMS is tried first). `"default"`
-  uses the built-in colours. Any other value is a palette name:
-  `catppuccin-mocha`, `gruvbox-dark` and `nord` are bundled, and
-  `~/.config/dragshelf/themes/<name>.json` overrides or adds to them. An unknown
-  name logs a warning and uses the built-in colours.
-- `prefix` — the character that starts a filter (`:` by default). The category
-  keys below map a category to the key typed after it: `:/` folders, `:i`
-  images, `:v` videos, `:d` documents, `:f` files. Category prefixes are one
-  character; setting one to `""` disables it. A nested
-  `"prefixes": { … }` object is also accepted.
-- Once a valid prefix is typed, the `:/`-style token disappears from the field
-  and a category chip (icon + name) at the start of the field shows the active
-  filter. Inside a filter, Escape removes the chip but keeps the query and
-  returns to a normal search; a second Escape closes the palette. Backspace on
-  an empty filtered query closes the filter (the chip disappears and the
-  unfiltered list returns). Typing an unknown prefix (`:x`) clears the whole
-  field.
+| Key | Meaning |
+|---|---|
+| `auto_update` | Refresh the index once the cache is older than the interval. `false` rebuilds only when the cache is missing or on <kbd>Ctrl</kbd>+<kbd>R</kbd>. |
+| `auto_update_interval_minutes` | Maximum cache age before a background refresh, clamped to 1 minute … 7 days. |
+| `transparency.enabled` | `true` makes the palette translucent; `false` keeps it opaque. |
+| `transparency.base` | Surface opacity, `0.0`–`1.0`. If the whole `transparency` block is missing, DragShelf uses caelestia's `appearance.transparency`, and stays opaque if that is missing too. Read at startup. |
+| `theme` | `"auto"` follows DMS or caelestia (DMS first on niri). `"default"` uses the built-in colours. Any other value is a palette name: `catppuccin-mocha`, `gruvbox-dark` and `nord` are bundled, and `~/.config/dragshelf/themes/<name>.json` can add or override palettes. An unknown name logs a warning and uses the defaults. |
+| `prefix` | The character that starts a category filter (default `:`). |
+| `files` `folder` `images` `videos` `documents` | The single key typed after `prefix` for each category. `""` disables that category. A nested `"prefixes": { … }` object also works. |
 
-A refresh never blocks the current palette: DragShelf loads the existing cache
-immediately and spawns a headless `dragshelf --rebuild-index` process. The next
-launch uses the freshly built index. Missing or invalid config values fall back
-to the defaults above.
+Once you type a valid prefix, the `:i`-style token disappears from the field
+and a category chip takes its place. An unknown prefix such as `:x` clears the
+field.
 
-Cache location: `~/.cache/dragshelf/index` (or `$XDG_CACHE_HOME/dragshelf/index`).
-A legacy `~/.cache/fuzzel_file_idx` is migrated automatically on first run.
+</details>
 
-## Desktop integration
+<details>
+<summary><b><code>excluded_dirs.txt</code></b>: folders to leave out of the index</summary>
 
-Bind it in Hyprland (`~/.config/caelestia/hypr-user.lua`):
+One `fd --exclude` glob per line. Blank lines and `#` comments are ignored.
 
-```lua
-local home = os.getenv("HOME")
-
-hl.bind(
-    vars.kbFileSearch,
-    hl.dsp.exec_cmd(home .. "/.local/bin/dragshelf", {
-        float = true,
-        size = { 800, 600 },
-        center = true,
-    })
-)
+```
+node_modules
+target
+.git
+.cache
+development
 ```
 
-Only one palette runs at a time: launching DragShelf while it is already open
-raises the existing window (best-effort under Wayland) and exits. It quits on
-Escape (after clearing an active prefix filter, if any), after opening a file
-or revealing its location, or after a drag completes — deliberately *not* on
-focus loss, which `input.follow_mouse = 1` setups would trigger on every stray
-hover.
+On first run this file is seeded from the old locations
+(`~/.config/caelestia/file_search/excluded_dirs.txt`, then
+`~/.local/bin/file_search/excluded_dirs.txt`), so existing exclude rules carry
+over.
 
-The Wayland app_id is `dragshelf`; use that in floating/pinned window rules.
+</details>
 
-## Keybindings (in-app)
+<details>
+<summary><b>Cache, refreshes and colours</b></summary>
 
-| Key         | Action                          |
-|-------------|---------------------------------|
-| type        | fuzzy filter                    |
-| `:…`        | category prefix (see config)    |
-| Up / Down   | move selection                  |
-| Enter       | open selected file (`xdg-open`) |
-| Shift+Enter | open containing folder          |
-| Ctrl+Alt+C  | copy absolute path              |
-| Ctrl+R      | drop cache and rebuild index    |
-| Escape      | clear filter, then quit         |
-| mouse drag  | native drag-and-drop of the row |
+- The cache is at `~/.cache/dragshelf/index` (or `$XDG_CACHE_HOME/dragshelf/index`).
+  The first run, or a run with no cache, scans `$HOME` with
+  `fd --type f --type d` using your exclude rules.
+- A refresh never makes you wait. DragShelf loads the existing cache straight
+  away and starts `dragshelf --rebuild-index` in the background; the next
+  launch uses the new index.
+- A legacy `~/.cache/fuzzel_file_idx` is migrated automatically, and old
+  tab-separated caches are still read.
+- Colours are read once at startup, so restart the palette after changing
+  your wallpaper. Fonts, padding and rounding follow caelestia's
+  `shell.json`.
 
-The folder icon on the right edge of every row opens the same location with a
-click: files reveal their parent directory, directories open themselves. The
-file manager is resolved from the `inode/directory` default via `xdg-mime`
-(falling back to `gio open`/`xdg-open`), and the palette closes after launching
-it.
+</details>
 
-## Command line
+## Performance
 
-- `dragshelf` — open the palette.
-- `dragshelf --verbose` — log DnD start/finish and QML diagnostics to stderr.
-- `dragshelf --rebuild-index` — rebuild the cache headlessly (used internally
-  for background auto-updates; safe to run from a timer or manually).
+Fast startup and typing are a main design goal. These numbers come from
+`--verbose` timing logs on a **12th-gen Intel Core i3-1215U** laptop (Qt
+6.12), using a real 23,388-entry index:
 
-## Notes
+| Stage | Time |
+|---|---|
+| Launch → first frame painted | **~100 ms** (91–118 ms) |
+| Load and rank the 23k-entry cache | **~22 ms** (11 ms read, 8 ms stat) |
+| Filter per keystroke, all files | **9.2 ms** median · 14 ms p95 |
+| Filter per keystroke, inside a category | **3.3 ms** median · 8 ms p95 |
+| Headless `--rebuild-index` | **0.13 s** |
 
-- First run (or a missing cache) triggers a full `fd --type f --type d` scan
-  over `$HOME`, honoring the exclude rules above.
-- Legacy tab-separated caches (`display\tfull`) are read fine; only the full
-  path column is used.
-- Colours are read once at startup, so a running palette won't live-reload on
-  wallpaper change — restart it. DMS (`~/.cache/dms/dms-colors.json`) and
-  caelestia (`~/.local/state/caelestia/scheme.json`) schemes are both read;
-  see `theme` above to pick a palette instead.
+<sub>Filter timings cover 78 typed queries (<code>readme</code>,
+<code>main.cpp</code>, <code>config</code>, <code>screenshot</code>,
+<code>:iwall</code>, <code>:/down</code>), each prefix timed separately.
+Measured on 2026-12-19.</sub>
+
+Where the time savings come from:
+
+- File times come from raw `::stat` calls run in parallel. `QFileInfo::lastModified()`
+  made loading about 4× slower because of a global lock.
+- Filtering runs on worker threads over a read-only snapshot, with no locks.
+  When you type again, the previous search is cancelled.
+- Row text (highlighting, age, size, type) is only computed for rows on screen.
+- Typing is debounced for one frame (16 ms) and no longer.
+
+## How it works
+
+```mermaid
+flowchart LR
+    key(["Alt + Space"]) --> app["dragshelf"]
+    app -->|"cache on disk"| load["Load + rank<br/>(parallel stat)"]
+    load --> snap[("Read-only<br/>snapshot")]
+    snap --> filter["Filter threads<br/>(fzf-style score + recency)"]
+    filter --> ui["QML list<br/>(M3 theme)"]
+    ui -->|"drag"| target["Browser / file manager / editor / terminal"]
+    ui -->|"Enter"| open["Default app via xdg-mime"]
+    app -.->|"cache too old"| bg["dragshelf --rebuild-index<br/>(fd, in the background)"]
+    bg -.->|"next launch"| load
+```
+
+<details>
+<summary><b>Project layout</b></summary>
+
+```
+src/
+  main.cpp             single-instance lock, fonts, QML engine, headless --rebuild-index
+  fileindexmodel.cpp   index loading, ranking, filtering, open/reveal/copy
+  theme.cpp            colour sources: DMS, caelestia, bundled and user palettes
+qml/
+  Main.qml             the palette window
+  M3.qml               Material 3 colour, type, shape and motion tokens
+  components/          SearchField, KeyCap, MaterialIcon, StyledRect, StyledText
+themes/                bundled palettes (compiled into the binary)
+docs/                  UI design notes and README images
+```
+
+About 2,400 lines of C++ and 1,200 lines of QML. One self-contained binary.
+
+</details>
+
+Contributor and design notes are in [`AGENTS.md`](AGENTS.md) and
+[`docs/ui-design.md`](docs/ui-design.md).
+
+---
+
+<p align="center">
+  <sub>Made for Hyprland and niri on Arch Linux.</sub>
+</p>
