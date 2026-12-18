@@ -268,10 +268,12 @@ ApplicationWindow {
                 }
             }
 
+            // One frame: filtering is async and cancels stale runs itself, so
+            // this only coalesces key-repeat/paste bursts.
             Timer {
                 id: searchDelay
 
-                interval: 110
+                interval: 16
                 onTriggered: root.applyFilterText()
             }
 

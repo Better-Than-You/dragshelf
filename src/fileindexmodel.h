@@ -116,6 +116,8 @@ private:
         QString path;    // absolute path
         QString display; // truncated display form
         qint64 rankMs = 0; // mtime, shifted down for generated/noisy paths
+        int nameStart = 0;    // offset of the basename in path
+        int recencyBonus = 0; // query-time score boost derived from rankMs
         bool isDir = false;
     };
 
@@ -123,6 +125,9 @@ private:
     // newest user files first, generated/build/cache trees demoted.
     static Entry makeEntry(const QString &path, const QString &home);
     static bool entryLess(const Entry &a, const Entry &b);
+    // Query score for one entry (needle lowercased); false when it doesn't match.
+    static bool matchEntry(const QString &needle, const Entry &entry, const QString &home, int *score);
+    static bool rankingSelfCheck();
     static bool categoryMatches(const QString &category, const Entry &entry);
 
     // Split "text" into the fuzzy query and the category selected by a prefix.

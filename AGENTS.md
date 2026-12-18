@@ -31,11 +31,27 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   any new data source or query must bump it.
 - Default ordering is "most useful first": `makeEntry()` stats each path and
   stores a `rankMs` (mtime), with generated/cache/log trees (`build`, `target`,
-  `node_modules`, `logs`, …) shifted back by `NoisyPenaltyMs`. `entryLess()`
+  `node_modules`, `logs`, …) and any hidden directory except `.config`
+  shifted back by `NoisyPenaltyMs`. `entryLess()`
   sorts newest-first, files before dirs on equal timestamps, then by path.
   Both cache loading and `finishBuild()` rank identically — `fd`'s parallel
   walk order is unstable, so ranking is what keeps restart/Ctrl+R consistent.
-  Fuzzy matches use the same comparator as a tie-break for equal scores.
+  `finishBuild()` only re-sorts when the data isn't already sorted (fd
+  output), and skips the reset+restream when the identity rows still hold.
+- Query scoring (`matchEntry()`): basename tiers first — exact +1000, prefix
+  +600, substring +300, any fuzzy basename hit +150 — else fuzzy on the
+  home-relative path. Plus `recencyBonus` (0–60, log-decay of age, precomputed
+  in `makeEntry()`), so recency only reorders within a tier; `entryLess()`
+  breaks remaining ties. `fuzzyMatch()` tightens the match window with a
+  backward pass (fzf v1) and folds ASCII case inline — `QChar::toLower()`
+  was the filter hot spot. `--verbose` runs `rankingSelfCheck()`.
+- Latency: startup and per-keystroke time are a primary goal. `makeEntry()`
+  uses raw `::stat`, not `QFileInfo::lastModified()` (local-time conversion
+  under a global lock made loads ~4x slower and serialised parallel stats);
+  the cache loader stats via `QtConcurrent::blockingMap`. The search debounce
+  is one frame (16 ms) — filter workers cancel via `m_generation`, so don't
+  raise it to hide work. `--verbose` logs `timing:` lines (QML load, first
+  frame, cache rank with read/stat split, per-filter µs).
 - Cache format: raw absolute paths, one per line. Legacy caches are
   `display\tfull`; the loader splits at the first tab and uses only the full
   path. On first run a legacy `~/.cache/fuzzel_file_idx` is renamed into the

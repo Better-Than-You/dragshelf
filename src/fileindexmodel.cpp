@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -17,8 +18,12 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThreadPool>
+#include <QtConcurrent/QtConcurrentMap>
 
 #include <algorithm>
+#include <cmath>
+
+#include <sys/stat.h>
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -174,12 +179,12 @@ void ensureConfigFiles()
         defaults.insert(u"auto_update"_s, true);
         defaults.insert(u"auto_update_interval_minutes"_s, DefaultAutoUpdateIntervalMinutes);
         defaults.insert(u"transparency"_s, transparency);
+        defaults.insert(u"theme"_s, u"auto"_s);
         // Prefix filter: trigger char plus one prefix per category.
         defaults.insert(u"prefix"_s, u":"_s);
         const QMap<QString, QString> categories = defaultPrefixCategories();
         for (auto it = categories.constBegin(); it != categories.constEnd(); ++it)
             defaults.insert(it.key(), it.value());
-        defaults.insert(u"theme"_s, u"auto"_s);
         QFile file(configFilePath());
         if (file.open(QIODevice::WriteOnly | QIODevice::Text))
             file.write(QJsonDocument(defaults).toJson(QJsonDocument::Indented));
@@ -282,8 +287,8 @@ QString formatDisplayPath(const QString &fullPath, const QString &home)
 }
 
 // Directory names whose contents are build output, caches or logs rather than
-// files a user would want to drag out. Entries under these still appear (and
-// are searchable) but are ranked below real user content.
+// files a user would want to drag out, plus any hidden directory. Entries
+// under these still appear (and are searchable) but rank below user content.
 bool hasNoisyComponent(const QString &path)
 {
     static const QSet<QString> noisy = {
@@ -295,8 +300,13 @@ bool hasNoisyComponent(const QString &path)
         u"CacheStorage"_s,
     };
     const QStringList parts = path.split(u'/', Qt::SkipEmptyParts);
-    for (const QString &part : parts) {
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        const QString &part = parts.at(i);
         if (noisy.contains(part))
+            return true;
+        // Hidden directories are app state (~/.local/share, ~/.mozilla, …);
+        // dotfiles themselves and ~/.config stay ranked as user content.
+        if (i + 1 < parts.size() && part.startsWith(u'.') && part != u".config"_s)
             return true;
     }
     return false;
@@ -310,6 +320,7 @@ constexpr qint64 NoisyPenaltyMs = qint64(30) * 24 * 60 * 60 * 1000;
 // --- Prefix filter categories --------------------------------------------
 //
 // A category only matches by extension; the model already knows whether an
+// entry is a directory, so "folder"/"files" need no extension list. Kept as
 // static sets to avoid rebuilding them on every filter pass.
 
 bool pathHasExtension(const QString &path, const QSet<QString> &extensions)
@@ -321,7 +332,6 @@ bool pathHasExtension(const QString &path, const QSet<QString> &extensions)
     return extensions.contains(path.mid(dot + 1).toLower());
 }
 
-// entry is a directory, so "folder"/"files" need no extension list. Kept as
 const QSet<QString> &imageExtensions()
 {
     static const QSet<QString> extensions = {
@@ -353,13 +363,25 @@ const QSet<QString> &documentExtensions()
     return extensions;
 }
 
-// Greedy subsequence matcher with fzf-style scoring bonuses:
-// consecutive runs, matches after path separators, start-of-string hits.
+// Subsequence matcher with fzf-style scoring bonuses: consecutive runs,
+// matches after path separators, start-of-string hits. Like fzf v1, a forward
+// pass finds the earliest end, a backward pass tightens the start, then the
+// window is scored, so a stray early letter can't stretch the match.
 // Case-insensitive via per-character folding; zero allocations.
-bool fuzzyMatch(const QString &patternLower, const QString &text, int *scoreOut)
+// ASCII fast path: QChar::toLower() goes through the Unicode tables and was
+// the hot spot of a filter pass.
+inline QChar foldChar(QChar c)
+{
+    const char16_t u = c.unicode();
+    if (u < 128)
+        return QChar(u >= u'A' && u <= u'Z' ? char16_t(u + 32) : u);
+    return c.toLower();
+}
+
+bool fuzzyMatch(const QString &patternLower, QStringView text, int *scoreOut)
 {
     const int plen = patternLower.size();
-    const int tlen = text.size();
+    const int tlen = int(text.size());
     if (plen == 0) {
         if (scoreOut)
             *scoreOut = 0;
@@ -368,25 +390,31 @@ bool fuzzyMatch(const QString &patternLower, const QString &text, int *scoreOut)
     if (plen > tlen)
         return false;
 
-    int score = 0;
-    int searchFrom = 0;
-    int streak = 0;
+    int end = 0;
+    for (int pi = 0; pi < plen; ++pi, ++end) {
+        while (end < tlen && foldChar(text.at(end)) != patternLower.at(pi))
+            ++end;
+        if (end == tlen)
+            return false;
+    }
+    int start = end - 1;
+    for (int pi = plen - 1; pi >= 0; --start) {
+        if (foldChar(text.at(start)) == patternLower.at(pi))
+            --pi;
+    }
+    ++start;
 
+    int score = 0;
+    int searchFrom = start;
+    int streak = 0;
     for (int pi = 0; pi < plen; ++pi) {
         const QChar pc = patternLower.at(pi);
-
-        int found = -1;
-        for (int t = searchFrom; t < tlen; ++t) {
-            if (text.at(t).toLower() == pc) {
-                found = t;
-                break;
-            }
-        }
-        if (found < 0)
-            return false;
+        int found = searchFrom;
+        while (foldChar(text.at(found)) != pc)
+            ++found;
 
         int delta = 0;
-        if (found == searchFrom) {
+        if (found == searchFrom && pi > 0) {
             ++streak;
             delta += 4 + 2 * qMin(streak, 5);
         } else {
@@ -412,8 +440,16 @@ bool fuzzyMatch(const QString &patternLower, const QString &text, int *scoreOut)
     }
 
     if (scoreOut)
-        *scoreOut = score - text.size() / 128; // mild preference for shorter paths
+        *scoreOut = score - tlen / 128; // mild preference for shorter paths
     return true;
+}
+
+// Bonus for recently modified entries: ~60 for "just now", ~20 after a week,
+// 0 after a few months. Precomputed at load so filtering stays allocation-free.
+int recencyBonusFor(qint64 rankMs, qint64 nowMs)
+{
+    const double ageHours = qMax<qint64>(0, nowMs - rankMs) / 3.6e6;
+    return qMax(0, int(60 - 8 * std::log2(1 + ageHours)));
 }
 
 void showToast(const QString &kind, const QString &message)
@@ -665,12 +701,79 @@ FileIndexModel::Entry FileIndexModel::makeEntry(const QString &path, const QStri
     entry.path = path;
     entry.display = formatDisplayPath(path, home);
 
-    const QFileInfo info(path);
-    entry.isDir = info.isDir();
-    entry.rankMs = info.lastModified().toMSecsSinceEpoch();
+    // Raw stat: QFileInfo::lastModified() converts to local time under a global
+    // timezone lock, which made the load 3x slower and serialised the workers.
+    struct stat st;
+    if (::stat(QFile::encodeName(path).constData(), &st) == 0) {
+        entry.isDir = S_ISDIR(st.st_mode);
+        entry.rankMs = qint64(st.st_mtim.tv_sec) * 1000 + st.st_mtim.tv_nsec / 1000000;
+    }
     if (hasNoisyComponent(path))
         entry.rankMs -= NoisyPenaltyMs;
+    entry.nameStart = int(path.lastIndexOf(u'/') + 1);
+    entry.recencyBonus = recencyBonusFor(entry.rankMs, QDateTime::currentMSecsSinceEpoch());
     return entry;
+}
+
+// Filename first: exact > prefix > substring > fuzzy basename, each tier far
+// apart so recency (<= 60) only reorders within a tier. Paths that only match
+// across directories fall back to the home-relative path.
+bool FileIndexModel::matchEntry(const QString &needle, const Entry &entry, const QString &home,
+                                int *score)
+{
+    if (needle.isEmpty()) {
+        *score = 0;
+        return true;
+    }
+    const QStringView path(entry.path);
+    const QStringView name = path.mid(entry.nameStart);
+    int s = 0;
+    if (fuzzyMatch(needle, name, &s)) {
+        if (name.compare(needle, Qt::CaseInsensitive) == 0)
+            s += 1000;
+        else if (name.startsWith(needle, Qt::CaseInsensitive))
+            s += 600;
+        else if (name.contains(needle, Qt::CaseInsensitive))
+            s += 300;
+        s += 150;
+    } else {
+        const QStringView rel = path.startsWith(home) && path.size() > home.size()
+            ? path.mid(home.size() + 1)
+            : path;
+        if (!fuzzyMatch(needle, rel, &s))
+            return false;
+    }
+    *score = s + entry.recencyBonus;
+    return true;
+}
+
+bool FileIndexModel::rankingSelfCheck()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const auto entry = [now](const QString &path, qint64 ageMs) {
+        Entry e;
+        e.path = path;
+        e.nameStart = int(path.lastIndexOf(u'/') + 1);
+        e.rankMs = now - ageMs;
+        e.recencyBonus = recencyBonusFor(e.rankMs, now);
+        return e;
+    };
+    const auto score = [](const QString &q, const Entry &e) {
+        int s = -1;
+        return matchEntry(q, e, u"/h"_s, &s) ? s : -1;
+    };
+    const qint64 year = qint64(365) * 24 * 3600 * 1000;
+    const Entry exact = entry(u"/h/p/qml/main.qml"_s, year);
+    const Entry prefix = entry(u"/h/p/main.qml.bak"_s, year);
+    const Entry fuzzyName = entry(u"/h/p/my_ain.qml"_s, year);
+    const Entry dirOnly = entry(u"/h/main/x/y/a.qml"_s, 0);
+    const Entry fresh = entry(u"/h/a/notes.md"_s, 60 * 1000);
+    const Entry stale = entry(u"/h/b/notes.md"_s, year);
+    return score(u"main.qml"_s, exact) > score(u"main.qml"_s, prefix)
+        && score(u"main"_s, prefix) > score(u"main"_s, fuzzyName)
+        && score(u"main"_s, fuzzyName) > score(u"main"_s, dirOnly)
+        && score(u"notes"_s, fresh) > score(u"notes"_s, stale)
+        && score(u"zzz"_s, exact) < 0;
 }
 
 // Newest first. Generated trees already carry a penalty in rankMs. On equal
@@ -879,6 +982,8 @@ void FileIndexModel::start()
     if (m_started)
         return;
     m_started = true;
+    if (verboseLogging())
+        qInfo() << "ranking self-check:" << (rankingSelfCheck() ? "ok" : "FAILED");
     ensureConfigFiles();
     migrateLegacyCache();
     if (QFileInfo::exists(cacheFilePath())) {
@@ -967,6 +1072,8 @@ void FileIndexModel::loadFromCache()
     const quint64 gen = ++m_generation;
 
     QThreadPool::globalInstance()->start([this, gen] {
+        QElapsedTimer timer;
+        timer.start();
         QFile file(cacheFilePath());
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             // Cache vanished between the exists() check and open: rebuild.
@@ -991,9 +1098,18 @@ void FileIndexModel::loadFromCache()
             if (path.isEmpty() || seen.contains(path))
                 continue;
             seen.insert(path);
-            staged.push_back(makeEntry(path, home));
+            Entry entry;
+            entry.path = path;
+            staged.push_back(std::move(entry));
         }
+        const qint64 readMs = timer.elapsed();
+        // One stat per entry dominates the load; spread it over the thread pool.
+        QtConcurrent::blockingMap(staged, [&home](Entry &entry) { entry = makeEntry(entry.path, home); });
+        const qint64 statMs = timer.elapsed() - readMs;
         std::sort(staged.begin(), staged.end(), entryLess);
+        if (verboseLogging())
+            qInfo() << "timing: cache" << staged.size() << "entries ranked in" << timer.elapsed()
+                    << "ms (read" << readMs << "ms, stat" << statMs << "ms)";
 
         for (size_t off = 0; off < staged.size(); off += BatchSize) {
             if (gen != m_generation.load())
@@ -1158,7 +1274,10 @@ void FileIndexModel::finishBuild(quint64 gen)
     // disagree), so rank here exactly like loadFromCache() does. Recently
     // touched user files land on top; generated/build trees are demoted.
     // applyFilter() below rebuilds m_rows against this ranked snapshot.
-    std::sort(m_staging.begin(), m_staging.end(), entryLess);
+    // The cache loader already sorted; only fd output needs it.
+    const bool resorted = !std::is_sorted(m_staging.begin(), m_staging.end(), entryLess);
+    if (resorted)
+        std::sort(m_staging.begin(), m_staging.end(), entryLess);
 
     m_entries = std::make_shared<const std::vector<Entry>>(std::move(m_staging));
     m_staging.clear();
@@ -1173,7 +1292,16 @@ void FileIndexModel::finishBuild(quint64 gen)
 
     if (!m_filterApplied || m_appliedFilter != m_filter
         || m_appliedCategory != m_category) {
-        applyFilter();
+        // Rows were streamed as identity indices in snapshot order: when that
+        // order still holds and nothing is filtered, skip the reset+restream.
+        if (!resorted && m_filter.isEmpty() && m_category.isEmpty()
+            && m_rows.size() == m_entries->size()) {
+            m_appliedFilter = m_filter;
+            m_appliedCategory = m_category;
+            m_filterApplied = true;
+        } else {
+            applyFilter();
+        }
     }
 }
 
@@ -1217,7 +1345,10 @@ void FileIndexModel::applyFilter()
                 return;
             }
 
+            QElapsedTimer timer;
+            timer.start();
             const QString needle = filter.toLower();
+            const QString home = QDir::homePath();
             std::vector<std::pair<int, int>> scored; // (score, index)
             scored.reserve(size_t(total / 8 + 16));
             for (int i = 0; i < total; ++i) {
@@ -1227,7 +1358,7 @@ void FileIndexModel::applyFilter()
                 if (!category.isEmpty() && !categoryMatches(category, entry))
                     continue;
                 int s = 0;
-                if (!needle.isEmpty() && !fuzzyMatch(needle, entry.path, &s))
+                if (!matchEntry(needle, entry, home, &s))
                     continue;
                 scored.emplace_back(s, i);
             }
@@ -1237,6 +1368,9 @@ void FileIndexModel::applyFilter()
                 // Equal fuzzy scores: show the more recent/useful file first.
                 return entryLess((*snapshot)[size_t(a.second)], (*snapshot)[size_t(b.second)]);
             });
+            if (verboseLogging())
+                qInfo() << "timing: filter" << filter << "->" << scored.size() << "matches in"
+                        << timer.nsecsElapsed() / 1000 << "us";
 
             for (size_t off = 0; off < scored.size(); off += size_t(BatchSize)) {
                 if (gen != m_generation.load())

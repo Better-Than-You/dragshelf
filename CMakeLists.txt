@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Qml Quick QuickControls2 QuickEffects Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Qml Quick QuickControls2 QuickEffects Network Concurrent)
 
 qt_policy(SET QTP0004 NEW)
 
@@ -50,6 +50,7 @@ target_link_libraries(dragshelf PRIVATE
     Qt6::QuickControls2
     Qt6::QuickEffects
     Qt6::Network
+    Qt6::Concurrent
 )
 
 install(TARGETS dragshelf RUNTIME DESTINATION bin)

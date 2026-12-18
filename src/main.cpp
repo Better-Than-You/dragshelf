@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QLocalServer>
@@ -62,6 +63,8 @@ void activateExistingInstance(QQmlApplicationEngine *engine)
 
 int main(int argc, char *argv[])
 {
+    QElapsedTimer launchTimer;
+    launchTimer.start();
     qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
 
     // Background index refresh spawned by a running palette. Stay headless:
@@ -150,6 +153,18 @@ int main(int argc, char *argv[])
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("DragShelf", "Main");
+
+    if (QCoreApplication::arguments().contains(u"--verbose"_s)) {
+        qInfo() << "timing: QML loaded at" << launchTimer.elapsed() << "ms";
+        for (QObject *object : engine.rootObjects()) {
+            if (auto *window = qobject_cast<QQuickWindow *>(object)) {
+                QObject::connect(window, &QQuickWindow::frameSwapped, window, [launchTimer, window] {
+                    qInfo() << "timing: first frame at" << launchTimer.elapsed() << "ms";
+                    QObject::disconnect(window, &QQuickWindow::frameSwapped, window, nullptr);
+                });
+            }
+        }
+    }
 
     // The lock makes us the only live palette, so any leftover socket is from
     // a crashed run and safe to reclaim.
