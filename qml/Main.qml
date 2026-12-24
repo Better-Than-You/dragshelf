@@ -7,14 +7,21 @@ import DragShelf
 //
 // The native drag-and-drop contract is unchanged: the item that starts the
 // drag carries the Drag.* attached properties itself (never the ListView
-// delegate, whose x/y the view owns), and it is kept visible while the
-// automatic DnD session uses its render as the ghost.
+// delegate, whose x/y the view owns). Qt sends no drag icon unless
+// Drag.imageSource is set, so each press grabs the off-screen `ghost` chip
+// into it before the drag threshold is reached.
 ApplicationWindow {
     id: root
 
     // Set while a native drag session is in flight, so the mouse-release
     // fallback knows to dismiss the palette.
     property bool dragActive: false
+
+    // Drag ghost: what the off-screen chip shows, and the live grab result
+    // (kept referenced so its image:// URL stays valid during the drag).
+    property string ghostName: ""
+    property string ghostKind: ""
+    property var ghostGrab: null
 
     readonly property bool verbose: Qt.application.arguments.indexOf("--verbose") !== -1
 
@@ -394,6 +401,7 @@ ApplicationWindow {
                         required property string fileName
                         required property url fileUrl
                         required property bool isDir
+                        readonly property bool dragging: root.dragActive && del.ListView.isCurrentItem
 
                         width: ListView.view ? ListView.view.width : 0
                         height: 56
@@ -405,6 +413,8 @@ ApplicationWindow {
                             color: del.ListView.isCurrentItem ? "transparent"
                                 : ma.containsMouse ? M3.surfaceRaisedHigh
                                 : "transparent"
+                            border.width: del.dragging ? 2 : 0
+                            border.color: M3.primary
                         }
 
                         // Inner layer that gets dragged: ListView owns the
@@ -417,6 +427,15 @@ ApplicationWindow {
 
                             width: del.width
                             height: del.height
+                            opacity: del.dragging ? 0.4 : 1
+
+                            Behavior on opacity {
+                                NumberAnimation {
+                                    duration: M3.durationFastEffects
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: M3.animDefaultEffects
+                                }
+                            }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -505,13 +524,26 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton
-                                cursorShape: Qt.ArrowCursor
+                                // Grabbed hand from press; once the native drag
+                                // starts the compositor owns the cursor.
+                                cursorShape: pressed || root.dragActive ? Qt.ClosedHandCursor : Qt.ArrowCursor
 
                                 // Drag the dragLayer (not the delegate): it
                                 // must carry the Drag attached properties
                                 // itself for Drag.Automatic to start the
                                 // native DnD session.
                                 drag.target: dragLayer
+
+                                // Qt reads Drag.imageSource when the drag
+                                // starts and the grab is async, so grab on press.
+                                onPressed: {
+                                    root.ghostName = del.fileName;
+                                    root.ghostKind = del.kind;
+                                    ghost.grabToImage(function(result) {
+                                        root.ghostGrab = result;
+                                        dragLayer.Drag.imageSource = result.url;
+                                    });
+                                }
 
                                 onClicked: list.currentIndex = del.index
                                 onDoubleClicked: root.activateIndex(del.index)
@@ -598,9 +630,8 @@ ApplicationWindow {
                             Drag.supportedActions: Qt.CopyAction
                             Drag.proposedAction: Qt.CopyAction
                             Drag.dragType: Drag.Automatic
-                            Drag.hotSpot: Qt.point(
-                                Math.min(Math.max(ma.mouseX, 0), dragLayer.width),
-                                Math.min(Math.max(ma.mouseY, 0), dragLayer.height))
+                            // Cursor on the chip's bottom-middle edge so it never covers the name.
+                            Drag.hotSpot: Qt.point(ghost.width / 2, ghost.height)
                             Drag.mimeData: {
                                 "text/uri-list": del.fileUrl.toString(),
                                 "text/plain": del.fullPath
@@ -609,9 +640,8 @@ ApplicationWindow {
                                 // Keep the selection bar on the row being
                                 // dragged.
                                 list.currentIndex = del.index;
-                                // Automatic mode hides the source item (its
-                                // render becomes the drag ghost) — keep the
-                                // row in place.
+                                // Automatic mode hides the source item — keep
+                                // the row in place (the ghost is `ghost`).
                                 dragLayer.visible = true;
                                 root.dragActive = true;
                                 dbg("started: " + del.fullPath);
@@ -683,6 +713,60 @@ ApplicationWindow {
                 font: M3.labelSmall
                 color: M3.surfaceTextVariant
                 text: ""
+            }
+        }
+    }
+
+    // Drag ghost chip, grabbed into Drag.imageSource on press. Must stay
+    // visible (invisible items grab blank), so it lives off-screen instead.
+    Item {
+        id: ghost
+
+        x: -width - 100
+        y: 0
+        width: Math.min(240, ghostRow.implicitWidth + 2 * M3.padSmall)
+        height: 44
+
+        StyledRect {
+            anchors.fill: parent
+            radius: M3.shapeMedium
+            color: M3.surfaceContainerHigh
+            border.width: 1
+            border.color: M3.outlineVariant
+        }
+
+        RowLayout {
+            id: ghostRow
+
+            anchors.fill: parent
+            anchors.leftMargin: M3.padSmall
+            anchors.rightMargin: M3.padSmall
+            spacing: M3.spaceSmall
+
+            StyledRect {
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+                radius: M3.shapeSmall
+                readonly property color tone: M3.kindColor(root.ghostKind)
+                color: Qt.alpha(tone, 0.16)
+
+                MaterialIcon {
+                    anchors.centerIn: parent
+                    icon: root.ghostKind
+                    font: M3.iconSmall
+                    color: parent.tone
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                text: root.ghostName
+                font: M3.bodyLarge
+                color: M3.surfaceText
+                elide: Text.ElideMiddle
+                renderType: Text.NativeRendering
             }
         }
     }

@@ -124,9 +124,18 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 - Never drag a ListView delegate directly either: the view owns its x/y, so
   resetting it to 0,0 slams the row to the top of the content — drag an inner
   wrapper Item instead.
-- Automatic mode also hides the source item around the drag (its render becomes
-  the ghost); force `visible = true` in both `onDragStarted` and
-  `onDragFinished`.
+- Force `visible = true` on the drag source in both `onDragStarted` and
+  `onDragFinished`; Automatic mode hides it around the drag.
+- No `Drag.imageSource` means no drag icon on Wayland. Qt gives `QDrag` no
+  pixmap on Linux (the auto-grab only exists on Android), so QtWayland sends an
+  empty 1x1 icon. Main.qml grabs an off-screen `ghost` chip on each row's press
+  into `dragLayer.Drag.imageSource`; the `ItemGrabResult` is kept in
+  `root.ghostGrab` so its `image://` URL stays valid. Grab on press because the
+  grab is async and Qt reads `imageSource` only when the drag starts. The ghost
+  must stay `visible: true` (invisible items grab blank), so it sits at
+  `x: -width - 100`. `Drag.hotSpot` puts the cursor on the chip's bottom-middle edge (chip above it, name unobscured). The
+  source row dims and gets a primary outline while `dragging`. Only a real
+  Wayland session can verify this.
 - The palette closes once a drag started — on `onDragFinished` or the dragged
   row's mouse release, whichever lands first.
 - Each row's reveal button (`folder_open`, right side) is declared *after* the

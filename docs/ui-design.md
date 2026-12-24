@@ -63,6 +63,23 @@ Keys with symbols render as Material icons via `MaterialIcon`
 `alt`→`keyboard_option_key`); other keys render as text. The glyphs were
 already in the bundled font subset; only name→codepoint entries were added.
 
+## Drag feedback
+
+While a file is dragged out, the compositor owns the pointer, so the palette
+shows the drag through two cues.
+
+- **Ghost chip.** A compact chip (kind icon chip plus file name, max 240 px
+  wide, 44 px tall) sits centred above the cursor, which touches its bottom-middle edge. It uses
+  `M3.surfaceContainerHigh`, `M3.shapeMedium` and a 1 px `M3.outlineVariant`
+  border. It is rendered off-screen and grabbed on press, so it is not seen in
+  the palette itself.
+- **Source row.** The dragged row dims to opacity 0.4
+  (`M3.durationFastEffects`, `M3.animDefaultEffects`) and gets a 2 px
+  `M3.primary` border on its row background. Text colours stay `surfaceText`.
+
+Cursor shape cannot change during a Wayland drag, so the chip and the dimmed
+row are the only feedback.
+
 ## Verification
 
 Headless build + offscreen run show no QML errors. Animation feel, hover and
