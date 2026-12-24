@@ -1,7 +1,7 @@
 #!/bin/sh
 # Point the Alt+Space bind at the demo sandbox, and back.
 #   demo/demo-mode on [DEMO_HOME]   install ~/.local/bin/dragshelf wrapper
-#   demo/demo-mode off              remove it (Alt+Space runs /usr/local/bin again)
+#   demo/demo-mode off              remove it, restoring any binary it moved aside
 #   demo/demo-mode status
 # niri's PATH has ~/.local/bin before /usr/local/bin, so the wrapper wins
 # without touching the niri config or the installed binary.
@@ -9,6 +9,7 @@ set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 wrapper="$HOME/.local/bin/dragshelf"
 marker="# dragshelf-demo-wrapper"
+backup="$wrapper.pre-demo"
 
 default_home() {
     if [ -d /home/you ] && [ -w /home/you ]; then echo /home/you; else echo "$HOME/dragshelf-demo"; fi
@@ -18,8 +19,11 @@ case "${1:-status}" in
 on)
     home=${2:-$(default_home)}
     [ -f "$home/.dragshelf-demo" ] || { echo "no demo home at $home; run demo/setup.py first" >&2; exit 1; }
+    # An installed binary in the wrapper's spot is kept aside and restored by `off`.
     if [ -e "$wrapper" ] && ! grep -q "$marker" "$wrapper"; then
-        echo "$wrapper exists and is not the demo wrapper; not touching it" >&2; exit 1
+        [ -e "$backup" ] && { echo "$backup already exists; not overwriting it" >&2; exit 1; }
+        mv "$wrapper" "$backup"
+        echo "moved installed $wrapper to $backup"
     fi
     mkdir -p "$(dirname "$wrapper")"
     cat > "$wrapper" <<EOF
@@ -35,6 +39,7 @@ EOF
 off)
     if [ -e "$wrapper" ] && grep -q "$marker" "$wrapper"; then
         rm "$wrapper"
+        [ -e "$backup" ] && mv "$backup" "$wrapper" && echo "restored $wrapper"
         pkill -x dragshelf 2>/dev/null || true
         echo "demo mode OFF: Alt+Space runs $(command -v dragshelf || echo dragshelf)"
     else
