@@ -127,24 +127,25 @@ and its size. The folder button on the right opens its location.
 
 ## Install
 
-### Dependencies (Arch Linux)
+### Prebuilt binary (Arch Linux, x86-64)
 
 ```sh
-sudo pacman -S --needed qt6-base qt6-declarative cmake fd
+sudo pacman -S --needed qt6-base qt6-declarative fd
+curl -LO https://github.com/Better-Than-You/dragshelf/releases/latest/download/dragshelf-arch-x86_64.tar.gz
+tar -xzf dragshelf-arch-x86_64.tar.gz
+install -Dm755 dragshelf ~/.local/bin/dragshelf
 ```
 
-Optional: install [`bfd`](https://github.com/anomalyco/blood) (`bfd-bin` in the
-AUR) for faster scans with less memory. DragShelf uses it when it is on `PATH`
-and falls back to `fd` if it is missing or fails.
+The binary is built against current Arch packages, so update your system
+first. Checksums are on the [releases page](https://github.com/Better-Than-You/dragshelf/releases).
+On other distros, build from source.
 
-`wl-clipboard` is **not** needed, because the clipboard goes through Qt. If the
-`caelestia` CLI is installed, DragShelf uses it for toasts. You don't need a
-`.desktop` file: the QML, fonts and themes are compiled into the binary, so
-it runs from any location.
+### Build from source
 
-### Build
+You need Qt 6.5 or newer, CMake, a C++17 compiler and `fd`. On Arch:
 
 ```sh
+sudo pacman -S --needed base-devel git cmake qt6-base qt6-declarative fd
 git clone https://github.com/Better-Than-You/dragshelf.git
 cd dragshelf
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -152,11 +153,18 @@ cmake --build build
 install -Dm755 build/dragshelf ~/.local/bin/dragshelf   # or: sudo cmake --install build
 ```
 
-### Prebuilt binary
+To update, run `git pull`, then the last three commands again.
 
-Each [release](https://github.com/Better-Than-You/dragshelf/releases) has an
-x86-64 binary built on Arch Linux. It needs the `qt6-base`, `qt6-declarative`
-and `fd` packages from an up-to-date Arch system; on other distros, build from source.
+### Optional: faster scans
+
+Install [`bfd`](https://github.com/anomalyco/blood) (`bfd-bin` in the AUR) for
+faster scans with less memory. DragShelf uses it when it is on `PATH` and
+falls back to `fd` if it is missing or fails.
+
+`wl-clipboard` is **not** needed, because the clipboard goes through Qt. If the
+`caelestia` CLI is installed, DragShelf uses it for toasts. You don't need a
+`.desktop` file: the QML, fonts and themes are compiled into the binary, so
+it runs from any location.
 
 ### Bind it to a key
 
@@ -371,6 +379,13 @@ About 2,400 lines of C++ and 1,200 lines of QML. One self-contained binary.
 
 Contributor and design notes are in [`AGENTS.md`](AGENTS.md) and
 [`docs/ui-design.md`](docs/ui-design.md).
+
+## License
+
+DragShelf is released under the [MIT License](LICENSE). The bundled Google
+fonts keep their own licenses: Google Sans Flex uses the
+[SIL Open Font License 1.1](https://openfontlicense.org), and Material Symbols
+uses the [Apache License 2.0](https://github.com/google/material-design-icons/blob/master/LICENSE).
 
 ---
 
