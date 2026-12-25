@@ -19,7 +19,8 @@ QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 timeout 5 ./build/dragshelf 
 install -Dm755 build/dragshelf ~/.local/bin/dragshelf               # install for the Hypr bind
 ```
 
-- No tests, linter or CI. "Verified" means: build succeeds with no new
+- `tests/index-backend.sh` covers the scan fallback; CI runs it. There are no
+  other tests. "Verified" means: it passes, the build succeeds with no new
   warnings, the offscreen run prints no `qml:` errors before `timeout` kills it
   (exit 124 is expected), and `--rebuild-index` exits 0.
 - Adding a QML file or asset: register it in `CMakeLists.txt`

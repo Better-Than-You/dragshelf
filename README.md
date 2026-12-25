@@ -133,6 +133,10 @@ and its size. The folder button on the right opens its location.
 sudo pacman -S --needed qt6-base qt6-declarative cmake fd
 ```
 
+Optional: install [`bfd`](https://github.com/anomalyco/blood) (`bfd-bin` in the
+AUR) for faster scans with less memory. DragShelf uses it when it is on `PATH`
+and falls back to `fd` if it is missing or fails.
+
 `wl-clipboard` is **not** needed, because the clipboard goes through Qt. If the
 `caelestia` CLI is installed, DragShelf uses it for toasts. You don't need a
 `.desktop` file: the QML, fonts and themes are compiled into the binary, so
@@ -147,6 +151,12 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 install -Dm755 build/dragshelf ~/.local/bin/dragshelf   # or: sudo cmake --install build
 ```
+
+### Prebuilt binary
+
+Each [release](https://github.com/Better-Than-You/dragshelf/releases) has an
+x86-64 binary built on Arch Linux. It needs the `qt6-base`, `qt6-declarative`
+and `fd` packages from an up-to-date Arch system; on other distros, build from source.
 
 ### Bind it to a key
 
@@ -262,7 +272,7 @@ field.
 <details>
 <summary><b><code>excluded_dirs.txt</code></b>: folders to leave out of the index</summary>
 
-One `fd --exclude` glob per line. Blank lines and `#` comments are ignored.
+One `--exclude` glob (`fd` syntax) per line. Blank lines and `#` comments are ignored.
 
 ```
 node_modules
@@ -284,7 +294,7 @@ over.
 
 - The cache is at `~/.cache/dragshelf/index` (or `$XDG_CACHE_HOME/dragshelf/index`).
   The first run, or a run with no cache, scans `$HOME` with
-  `fd --type f --type d` using your exclude rules.
+  `bfd` or `fd` (`--type f --type d`) using your exclude rules.
 - A refresh never makes you wait. DragShelf loads the existing cache straight
   away and starts `dragshelf --rebuild-index` in the background; the next
   launch uses the new index.
@@ -335,7 +345,7 @@ flowchart LR
     filter --> ui["QML list<br/>(M3 theme)"]
     ui -->|"drag"| target["Browser / file manager / editor / terminal"]
     ui -->|"Enter"| open["Default app via xdg-mime"]
-    app -.->|"cache too old"| bg["dragshelf --rebuild-index<br/>(fd, in the background)"]
+    app -.->|"cache too old"| bg["dragshelf --rebuild-index<br/>(bfd or fd, in the background)"]
     bg -.->|"next launch"| load
 ```
 

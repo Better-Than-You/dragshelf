@@ -20,7 +20,7 @@ class QSaveFile;
 //                   when auto-update is enabled and the cache is older than the
 //                   configured interval, spawn `dragshelf --rebuild-index` so
 //                   this window keeps using the current cache while it refreshes
-//   rebuild()    -> run `fd` async (QProcess), stream results into the model and
+//   rebuild()    -> run `bfd` or `fd` async (QProcess), stream results into the model and
 //                   atomically rewrite the cache file
 //   setFilter()  -> fuzzy-score every entry on a worker thread against an
 //                   immutable snapshot, stream ranked row batches back to the GUI
@@ -40,7 +40,7 @@ class FileIndexModel : public QAbstractListModel
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
     // True once a full index has been built and frozen into a snapshot.
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
-    // True while `fd` is rebuilding the cache from scratch.
+    // True while `bfd`/`fd` is rebuilding the cache from scratch.
     Q_PROPERTY(bool rebuilding READ rebuilding NOTIFY rebuildingChanged)
     // Colour for matched characters in NameMarkupRole ("#rrggbb"); set by QML.
     Q_PROPERTY(QString highlightColor MEMBER m_highlightColor)
@@ -98,7 +98,7 @@ public:
     Q_INVOKABLE QString prefixTrigger() const { return m_prefixTrigger; }
     // Human-readable ":/ folder · :i images …" hint built from the config.
     Q_INVOKABLE QString prefixHints() const;
-    // Drop the cache file and rebuild it with fd.
+    // Drop the cache file and rebuild it.
     Q_INVOKABLE void refresh();
     // Open the entry at the given model row with xdg-open.
     Q_INVOKABLE void openAt(int row);
@@ -150,6 +150,12 @@ private:
     void insertEntries(quint64 gen, const QVector<Entry> &entries); // GUI thread
     void insertRowBatch(quint64 gen, QVector<int> indices);         // GUI thread
     void finishBuild(quint64 gen);                                  // GUI thread
+    // Run programs.first(); if it fails, fall back to the rest of the list.
+    void runIndexProgram(quint64 gen, const QStringList &programs, const QStringList &args);
+    // Empty failure means success.
+    void indexProgramDone(quint64 gen, const QStringList &programs,
+                          const QStringList &args, const QString &failure);
+    void stopIndexProcess();
     void drainFd();
     void consumeFdLine(QByteArray raw);
     void flushBatchBuffer();

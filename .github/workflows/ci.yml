@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Arch ships a current Qt 6; Ubuntu 24.04's is older than the required 6.5.
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: pacman -Syu --noconfirm --needed base-devel cmake git qt6-base qt6-declarative qt6-wayland fd
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-Wall -Werror"
+          cmake --build build -j"$(nproc)"
+      - name: Lint QML
+        run: cmake --build build --target all_qmllint
+      - name: Check indexing and offscreen launch
+        run: tests/index-backend.sh build/dragshelf
+      - name: Package
+        run: |
+          mkdir dist
+          strip -o dist/dragshelf build/dragshelf
+          tar -C dist -czf dragshelf-arch-x86_64.tar.gz dragshelf
+          sha256sum dragshelf-arch-x86_64.tar.gz > dragshelf-arch-x86_64.tar.gz.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dragshelf-arch-x86_64
+          path: dragshelf-arch-x86_64.tar.gz*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dragshelf-arch-x86_64
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "DragShelf $GITHUB_REF_NAME" dragshelf-arch-x86_64.tar.gz*

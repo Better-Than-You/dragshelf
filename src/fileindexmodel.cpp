@@ -262,6 +262,29 @@ QStringList parseExcludePatterns()
     return patterns;
 }
 
+// Programs that can walk the index root, in the order to try them. bfd is a
+// faster fd-compatible finder but still pre-alpha, so fd backs it up.
+QStringList indexPrograms()
+{
+    QStringList programs;
+    for (const QString &name : {u"bfd"_s, u"fd"_s}) {
+        const QString exe = QStandardPaths::findExecutable(name);
+        if (!exe.isEmpty())
+            programs << exe;
+    }
+    return programs;
+}
+
+// Accepted by both bfd and fd; both print directories with a trailing '/'.
+QStringList indexArguments()
+{
+    QStringList args;
+    for (const QString &pattern : parseExcludePatterns())
+        args << u"--exclude"_s << pattern;
+    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << indexRoot();
+    return args;
+}
+
 // Directory names whose contents are build output, caches or logs rather than
 // files a user would want to drag out, plus any hidden directory. Entries
 // under these still appear (and are searchable) but rank below user content.
@@ -1013,11 +1036,7 @@ FileIndexModel::FileIndexModel(QObject *parent)
 // Defined out of line: unique_ptr<QSaveFile> members need the complete type.
 FileIndexModel::~FileIndexModel()
 {
-    if (m_fdProc) {
-        m_fdProc->disconnect(this);
-        m_fdProc->kill();
-        m_fdProc->waitForFinished(1000);
-    }
+    stopIndexProcess();
 }
 
 int FileIndexModel::rowCount(const QModelIndex &parent) const
@@ -1105,8 +1124,8 @@ bool FileIndexModel::rebuildCacheHeadless()
 {
     ensureConfigFiles();
 
-    const QString fd = QStandardPaths::findExecutable(u"fd"_s);
-    if (fd.isEmpty())
+    const QStringList programs = indexPrograms();
+    if (programs.isEmpty())
         return false;
 
     QDir().mkpath(cacheHome() + u"/dragshelf"_s);
@@ -1117,22 +1136,25 @@ bool FileIndexModel::rebuildCacheHeadless()
     if (!lock.tryLock(0))
         return true;
 
-    QStringList args;
-    for (const QString &pattern : parseExcludePatterns())
-        args << u"--exclude"_s << pattern;
-    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << indexRoot();
-
-    QProcess proc;
-    proc.setProgram(fd);
-    proc.setArguments(args);
-    proc.start();
-    if (!proc.waitForStarted(5000))
-        return false;
-    if (!proc.waitForFinished(-1)) {
-        proc.kill();
-        return false;
+    const QStringList args = indexArguments();
+    QByteArray output;
+    bool ok = false;
+    for (const QString &program : programs) {
+        QProcess proc;
+        proc.start(program, args);
+        ok = proc.waitForStarted(5000) && proc.waitForFinished(-1)
+            && proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0;
+        if (ok) {
+            output = proc.readAllStandardOutput();
+            if (verboseLogging())
+                qInfo() << "index: scanned with" << program;
+            break;
+        }
+        if (verboseLogging())
+            qInfo() << "index:" << program << "failed:" << proc.errorString()
+                    << "exit code" << proc.exitCode();
     }
-    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
+    if (!ok)
         return false;
 
     QSaveFile writer(cacheFilePath());
@@ -1140,7 +1162,7 @@ bool FileIndexModel::rebuildCacheHeadless()
         return false;
 
     QSet<QString> seen;
-    const QList<QByteArray> lines = proc.readAllStandardOutput().split('\n');
+    const QList<QByteArray> lines = output.split('\n');
     for (QByteArray raw : lines) {
         if (raw.endsWith('\r'))
             raw.chop(1);
@@ -1236,6 +1258,11 @@ void FileIndexModel::loadFromCache()
 
 void FileIndexModel::rebuild()
 {
+    // Drop a scan that is still running: its signals would otherwise feed the
+    // new build's buffers and commit its cache early.
+    stopIndexProcess();
+    m_batchBuf.clear();
+
     const quint64 gen = ++m_generation;
 
     resetRows();
@@ -1249,62 +1276,88 @@ void FileIndexModel::rebuild()
     }
     setRebuilding(true);
 
-    const QString fd = QStandardPaths::findExecutable(u"fd"_s);
-    if (fd.isEmpty()) {
+    const QStringList programs = indexPrograms();
+    if (programs.isEmpty()) {
         setRebuilding(false);
         emit errorOccurred(u"fd not found — install with: sudo pacman -S fd"_s);
         return;
     }
 
-    QStringList args;
-    const QStringList excludes = parseExcludePatterns();
-    for (const QString &pattern : excludes)
-        args << u"--exclude"_s << pattern;
-    args << u"--type"_s << u"f"_s << u"--type"_s << u"d"_s << u"."_s << indexRoot();
-
-    m_fdProc = new QProcess(this);
-    m_fdProc->setProgram(fd);
-    m_fdProc->setArguments(args);
-
     m_cacheWriter = std::make_unique<QSaveFile>(cacheFilePath());
     if (!m_cacheWriter->open(QIODevice::WriteOnly | QIODevice::Text))
         m_cacheWriter.reset();
     m_seen = std::make_unique<QSet<QString>>();
+    runIndexProgram(gen, programs, indexArguments());
+}
+
+void FileIndexModel::runIndexProgram(quint64 gen, const QStringList &programs, const QStringList &args)
+{
     m_fdBuf.clear();
+    m_fdProc = new QProcess(this);
 
     connect(m_fdProc, &QProcess::readyRead, this, [this] { drainFd(); });
-    connect(m_fdProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
-            emit errorOccurred(u"failed to launch fd"_s);
-    });
+    // finished() is never emitted when the program can't be launched.
+    connect(m_fdProc, &QProcess::errorOccurred, this,
+            [this, gen, programs, args](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart)
+                    indexProgramDone(gen, programs, args, u"failed to launch"_s);
+            });
     connect(m_fdProc, &QProcess::finished, this,
-            [this, gen](int code, QProcess::ExitStatus status) {
-                if (!m_fdBuf.isEmpty()) { // trailing line without newline
-                    consumeFdLine(m_fdBuf);
-                    m_fdBuf.clear();
-                }
-                flushBatchBuffer();
-
+            [this, gen, programs, args](int code, QProcess::ExitStatus status) {
                 const bool ok = status == QProcess::NormalExit && code == 0;
-                if (m_cacheWriter) {
-                    if (ok)
-                        m_cacheWriter->commit();
-                    else
-                        m_cacheWriter->cancelWriting();
-                    m_cacheWriter.reset();
-                }
-                m_seen.reset();
-                if (m_fdProc) {
-                    m_fdProc->deleteLater();
-                    m_fdProc = nullptr;
-                }
-                setRebuilding(false);
-                if (!ok)
-                    emit errorOccurred(u"fd exited abnormally (%1)"_s.arg(code));
-                finishBuild(gen); // freeze whatever made it through
+                indexProgramDone(gen, programs, args,
+                                 ok ? QString() : u"exited abnormally (%1)"_s.arg(code));
             });
 
-    m_fdProc->start();
+    m_fdProc->start(programs.first(), args);
+}
+
+void FileIndexModel::indexProgramDone(quint64 gen, const QStringList &programs,
+                                      const QStringList &args, const QString &failure)
+{
+    const bool ok = failure.isEmpty();
+    if (ok && !m_fdBuf.isEmpty()) // trailing line without newline
+        consumeFdLine(m_fdBuf);
+    m_fdBuf.clear(); // after a failure this may be half a path
+    flushBatchBuffer();
+    m_fdProc->deleteLater();
+    m_fdProc = nullptr;
+
+    if (verboseLogging()) {
+        if (ok)
+            qInfo() << "index: scanned with" << programs.first();
+        else
+            qInfo() << "index:" << programs.first() << failure;
+    }
+    if (!ok && programs.size() > 1) {
+        // Rows already delivered are valid paths; m_seen drops the repeats.
+        runIndexProgram(gen, programs.mid(1), args);
+        return;
+    }
+
+    if (m_cacheWriter) {
+        if (ok)
+            m_cacheWriter->commit();
+        else
+            m_cacheWriter->cancelWriting();
+        m_cacheWriter.reset();
+    }
+    m_seen.reset();
+    setRebuilding(false);
+    if (!ok)
+        emit errorOccurred(QFileInfo(programs.first()).fileName() + u' ' + failure);
+    finishBuild(gen); // freeze whatever made it through
+}
+
+void FileIndexModel::stopIndexProcess()
+{
+    if (!m_fdProc)
+        return;
+    m_fdProc->disconnect(this);
+    m_fdProc->kill();
+    m_fdProc->waitForFinished(1000);
+    m_fdProc->deleteLater();
+    m_fdProc = nullptr;
 }
 
 void FileIndexModel::drainFd()
@@ -1377,11 +1430,11 @@ void FileIndexModel::finishBuild(quint64 gen)
     if (gen != m_generation.load())
         return;
 
-    // fd's parallel walk yields entries in an unstable order (two runs can
+    // The finder's parallel walk yields entries in an unstable order (two runs can
     // disagree), so rank here exactly like loadFromCache() does. Recently
     // touched user files land on top; generated/build trees are demoted.
     // applyFilter() below rebuilds m_rows against this ranked snapshot.
-    // The cache loader already sorted; only fd output needs it.
+    // The cache loader already sorted; only finder output needs it.
     const bool resorted = !std::is_sorted(m_staging.begin(), m_staging.end(), entryLess);
     if (resorted)
         std::sort(m_staging.begin(), m_staging.end(), entryLess);
@@ -1621,5 +1674,7 @@ void FileIndexModel::setRebuilding(bool on)
     if (m_rebuilding == on)
         return;
     m_rebuilding = on;
+    if (verboseLogging())
+        qInfo() << "index: rebuilding" << on;
     emit rebuildingChanged();
 }

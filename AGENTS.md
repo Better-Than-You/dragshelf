@@ -14,7 +14,10 @@ User config lives in `$XDG_CONFIG_HOME/dragshelf/` (default
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ```
 
-- No tests or CI. Verify headlessly with:
+- `tests/index-backend.sh [binary]` checks the bfd/fd fallback in temporary
+  homes (about 5 s). CI (`.github/workflows/ci.yml`) builds with `-Wall
+  -Werror` in an Arch container and runs it; pushing a `v*` tag also publishes
+  a GitHub release with the binary. Verify by hand with:
   `QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 ./build/dragshelf --verbose`
   (expect it to keep running until killed; any `qml:` errors are failures).
   Real interaction needs a graphical Wayland session.
@@ -29,6 +32,15 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   staging is moved into an immutable snapshot that filter workers read
   lock-free. A generation counter (`m_generation`) invalidates stale workers —
   any new data source or query must bump it.
+- Scanning: `indexPrograms()` lists `bfd` then `fd` (whichever are on PATH),
+  and both scan paths (`rebuildCacheHeadless()` and `rebuild()`) try them in
+  that order with the same `indexArguments()`. bfd is optional and pre-alpha:
+  keep the fallback, and never surface an error if fd can do the job. In
+  `rebuild()`, rows from a failed attempt are kept (`m_seen` drops repeats)
+  but the partial line buffer is cleared. `QProcess` emits no `finished()` for
+  `FailedToStart`, so `errorOccurred` must also reach `indexProgramDone()`.
+  A new rebuild kills the running scan first. `--verbose` logs `index:` lines
+  with the program used and why a fallback happened.
 - Default ordering is "most useful first": `makeEntry()` stats each path and
   stores a `rankMs` (mtime), with generated/cache/log trees (`build`, `target`,
   `node_modules`, `logs`, …) and any hidden directory except `.config`
@@ -36,7 +48,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
   sorts newest-first, files before dirs on equal timestamps, then by path.
   Both cache loading and `finishBuild()` rank identically — `fd`'s parallel
   walk order is unstable, so ranking is what keeps restart/Ctrl+R consistent.
-  `finishBuild()` only re-sorts when the data isn't already sorted (fd
+  `finishBuild()` only re-sorts when the data isn't already sorted (finder
   output), and skips the reset+restream when the identity rows still hold.
 - Query scoring (`matchEntry()`): basename tiers first — exact +1000, prefix
   +600, substring +300, any fuzzy basename hit +150 — else fuzzy on the
